@@ -27,8 +27,54 @@ export interface LoadedModelsBundle {
   heroCar: LoadedHeroCar;
 }
 
-function resolveRelativeUrl(relPath: string): string {
-  return new URL(relPath, window.location.href).href;
+function getSafeBaseUrl(): URL {
+  const envBase =
+    typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL
+      ? import.meta.env.BASE_URL
+      : '/';
+
+  const candidates: string[] = [];
+  if (typeof window !== 'undefined' && window.location && window.location.href) {
+    candidates.push(window.location.href);
+  }
+  if (typeof document !== 'undefined' && document.baseURI) {
+    candidates.push(document.baseURI);
+  }
+  if (typeof import.meta !== 'undefined' && import.meta.url) {
+    try {
+      const scriptUrl = new URL(import.meta.url);
+      candidates.push(new URL('../', scriptUrl).href);
+    } catch {
+      // ignore non-URL script specifier
+    }
+  }
+  if (
+    typeof window !== 'undefined' &&
+    window.location &&
+    window.location.origin &&
+    window.location.origin !== 'null'
+  ) {
+    candidates.push(`${window.location.origin}/`);
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const resolved = new URL(envBase, candidate);
+      if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
+        return resolved;
+      }
+    } catch {
+      // try next base candidate
+    }
+  }
+
+  return new URL('http://127.0.0.1:5173/');
+}
+
+export function resolveAssetUrl(path: string): string {
+  const cleanPath = (path || '').replace(/^\/+/, '').replace(/^\.\//, '');
+  const baseUrl = getSafeBaseUrl();
+  return new URL(cleanPath, baseUrl).href;
 }
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -51,13 +97,11 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): P
  * silently hanging inside the Draco Worker.
  */
 async function preflightBinaryAssets(
-  dracoDirUrl: string,
+  wrapperUrl: string,
+  wasmUrl: string,
   trackUrl: string,
   carUrl: string
 ): Promise<void> {
-  const wrapperUrl = new URL('draco_wasm_wrapper.js', dracoDirUrl).href;
-  const wasmUrl = new URL('draco_decoder.wasm', dracoDirUrl).href;
-
   // 1. Verify draco_wasm_wrapper.js is real JS (not HTML fallback)
   const jsRes = await withTimeout(fetch(wrapperUrl), 10000, `fetching ${wrapperUrl}`);
   if (!jsRes.ok) {
@@ -391,12 +435,15 @@ function finalizeHeroCar(gltf: GLTF): LoadedHeroCar {
 export async function loadAllModels(
   onProgress?: (percent: number, status: string) => void
 ): Promise<LoadedModelsBundle> {
-  const dracoDirUrl = resolveRelativeUrl('./draco/');
-  const trackUrl = resolveRelativeUrl('./assets/models/track.glb');
-  const carUrl = resolveRelativeUrl('./assets/models/hero_car.glb');
+  const dracoDirRaw = resolveAssetUrl('draco/');
+  const dracoDirUrl = dracoDirRaw.endsWith('/') ? dracoDirRaw : `${dracoDirRaw}/`;
+  const wrapperUrl = resolveAssetUrl('draco/draco_wasm_wrapper.js');
+  const wasmUrl = resolveAssetUrl('draco/draco_decoder.wasm');
+  const trackUrl = resolveAssetUrl('assets/models/track.glb');
+  const carUrl = resolveAssetUrl('assets/models/hero_car.glb');
 
   onProgress?.(28, 'Verifying local Draco WASM decoder & GLB assets...');
-  await preflightBinaryAssets(dracoDirUrl, trackUrl, carUrl);
+  await preflightBinaryAssets(wrapperUrl, wasmUrl, trackUrl, carUrl);
 
   const draco = new DRACOLoader();
   draco.setDecoderPath(dracoDirUrl);

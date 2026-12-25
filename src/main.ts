@@ -35,8 +35,10 @@ function showFatalLoadingError(stage: string, err: unknown): void {
   console.error(`[HK Night Racer] Fatal error during "${stage}":`, err);
 }
 
+let activeStage = 'Bootstrap';
+
 async function bootstrap(): Promise<void> {
-  let activeStage = 'init';
+  activeStage = 'init';
   let gameplayReady = false;
 
   window.addEventListener('error', (ev) => {
@@ -259,7 +261,19 @@ async function bootstrap(): Promise<void> {
   hud.setLoading(100, `Ready (${engine.backendName}) — 1.48 km HK Island Corridor`);
   hud.showGameplay(engine.backendName);
 
+  let paused = false;
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyP' && !e.repeat) {
+      paused = !paused;
+      if (!paused) {
+        lastNow = performance.now();
+        requestAnimationFrame(frameLoop);
+      }
+    }
+  });
+
   const frameLoop = (now: number): void => {
+    if (paused) return;
     const rawDt = (now - lastNow) * 0.001;
     lastNow = now;
     if (rawDt > 0.0005 && rawDt < 0.5) {
@@ -276,5 +290,5 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((err) => {
-  showFatalLoadingError('Bootstrap', err);
+  showFatalLoadingError(activeStage, err);
 });

@@ -133,7 +133,8 @@ export async function createWebGPUEngine(canvas: HTMLCanvasElement): Promise<Eng
   // 1 tight-frustum (72m x 72m) shadow DirectionalLight tracking the hero car
   const sunLight = new THREE.DirectionalLight(0xa8c8ff, 1.15);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  const shadowSize = backendName === 'WebGPU' ? 2048 : 1024;
+  sunLight.shadow.mapSize.set(shadowSize, shadowSize);
   sunLight.shadow.camera.near = 2;
   sunLight.shadow.camera.far = 140;
   sunLight.shadow.camera.left = -36;
