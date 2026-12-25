@@ -38,6 +38,7 @@ export class RaceHud {
   private readonly loadingEl = document.getElementById('loading-overlay')!;
   private readonly loadingBarEl = document.getElementById('loading-progress')!;
   private readonly loadingStatusEl = document.getElementById('loading-status')!;
+  private readonly loadingErrorEl = document.getElementById('loading-error')!;
 
   private readonly zoneBadgeEl = document.getElementById('zone-badge')!;
   private readonly lapTimerEl = document.getElementById('lap-timer')!;
@@ -133,6 +134,14 @@ export class RaceHud {
   setLoading(percent: number, message: string): void {
     this.loadingBarEl.style.width = `${Math.min(100, Math.max(5, percent))}%`;
     this.loadingStatusEl.textContent = message;
+    this.loadingErrorEl.classList.add('hidden');
+  }
+
+  showError(stage: string, detail: string): void {
+    this.loadingEl.classList.remove('fade-out');
+    this.loadingStatusEl.textContent = `載入失敗 (${stage})`;
+    this.loadingErrorEl.textContent = detail;
+    this.loadingErrorEl.classList.remove('hidden');
   }
 
   showGameplay(backendName: string): void {

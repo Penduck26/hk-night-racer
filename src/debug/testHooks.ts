@@ -138,7 +138,11 @@ export function installTestHooks(ctx: TestHooksContext): ThreeGameTestHooks {
     },
 
     getMetrics(): GameMetricsSnapshot {
-      const info = ctx.engine.renderer.info.render;
+      const info = ctx.engine.renderer.info.render as {
+        drawCalls?: number;
+        calls: number;
+        triangles: number;
+      };
       const t = ctx.physics.telemetry;
       const proj = ctx.getProjection();
       return {
@@ -147,7 +151,7 @@ export function installTestHooks(ctx: TestHooksContext): ThreeGameTestHooks {
         backend: ctx.engine.backendName,
         elapsed: Number(ctx.clock.time.toFixed(3)),
         fps: Number(ctx.getFps().toFixed(1)),
-        drawCalls: info.calls,
+        drawCalls: info.drawCalls ?? info.calls,
         triangles: info.triangles,
         pointLightCount: countPointLights(),
         heroCarTris: ctx.heroCarTris,

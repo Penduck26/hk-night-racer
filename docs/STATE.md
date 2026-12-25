@@ -20,13 +20,17 @@
   - `@dimforge/rapier3d-compat` 60 Hz fixed-step (`FIXED_DT = 1/60`) with `world.createVehicleController(chassisBody)`: lowered CoM `-0.24m`, `restLength: 0.35`, `stiffness: 38`, `damping: 4.5`, front `frictionSlip: 2.4`, rear `frictionSlip: 1.85` (handbrake drops to `0.90`), single-step aerodynamic impulse (`applyImpulse`) verified in Node to accelerate cleanly to `~194 km/h` (within `180–210 km/h` target, ~`35–42s` per 1.5 km lap) with settled suspension `0.293m`.
   - Sleeping dynamic cones & water barriers clamped strictly `<= 14 m/s`, preceded by **60 silent pre-settle physics steps**.
   - Low-angle widebody chase spring camera (`52° -> 66°` acceleration FOV, `40ms` collision micro-hitstop, anti-wall-clipping Rapier raycast) + procedural Web Audio V10 engine synth with automatic Zone 1 tunnel Convolver reverb & collision Foley.
-- **Deterministic Test Hooks & Build Verification (`src/debug/testHooks.ts`)**:
+- **Deterministic Test Hooks, Hardened Loading & Live Browser Verification (`src/debug/testHooks.ts`, `src/world/assets.ts`)**:
   - `window.__THREE_GAME_TEST_HOOKS__` exposes `runId`, `setSeed`, `stepFrames`, `setCameraPose`, `clearCameraPose`, `setQaCamera`, `triggerAction('drift_burst' | 'hard_brake' | 'smash_bollard')`, and `getMetrics`.
+  - Relative Vite base (`base: './'`) + relative asset URL resolution (`./draco/`, `./assets/models/*.glb`) + single shared `DRACOLoader` (no deprecated `setDecoderConfig`) with pre-flight HTTP/magic-byte verification (`\0asm`, `glTF`, non-HTML JS), 20s timeout, worker cleanup, inline SVG favicon, and stage-by-stage visible loading error panel (`#loading-error`) + global `error`/`unhandledrejection` traps.
+  - Switched Three.js r185 `WebGPUInfo` telemetry from lifetime `render.calls` to per-frame `render.drawCalls` with explicit `renderer.info.autoReset = false` + `renderer.info.reset()`.
+  - **Live Browser Verified on `http://127.0.0.1:5173`**: Loading overlay cleanly fades out (`#loading-overlay.fade-out`), `#hud` active, **0 console errors**, **0 network 404s**, stable **`61–62 DC`** (well below `<= 165 DC`), **`60 FPS`**, and live `KeyW` throttle verified (`0 -> 54 km/h`, Gear `N -> 1 -> 2`).
   - `npx tsc --noEmit && npm run build` passed with **0 TypeScript errors and 0 build errors**.
 
 ## `rejected`
 - **Persistent `body.addForce()` in Rapier per-frame aero loop**: Rejected after Node calibration test proved `addForce()` accumulates across Rapier steps without `resetForces()`, stalling velocity after 3s; replaced with single-step `body.applyImpulse(F * FIXED_DT, true)`.
-- **External CDN Draco decoder fetches**: Rejected to guarantee `Network 404s = 0` offline/online; local WASM decoders bundled under `public/draco/`.
+- **External CDN Draco decoder fetches & leading-slash `/draco/` paths**: Rejected to guarantee `Network 404s = 0` and reverse-proxy/Live-Preview subpath compatibility; local WASM decoders bundled under `public/draco/` and loaded via relative `./draco/` URLs.
+- **`renderer.info.render.calls` in Three.js r185 `WebGPURenderer`**: Rejected for per-frame draw-call HUD reporting because `WebGPUInfo.reset()` only resets `render.drawCalls` while `render.calls` increments monotonically across frames.
 
 ## `next`
 1. **Milestone B (Next Session — Wet-Night AAA Shaders & Rain VFX)**:
@@ -36,4 +40,4 @@
    - Run automated Playwright 4-QA-camera visual capture & telemetry audit using `window.__THREE_GAME_TEST_HOOKS__`.
 
 ## `unverified`
-- **Live Browser Visual Capture & Runtime FPS/Draw-Call Telemetry**: Skipped browser screenshot run in Milestone A per user instruction to save tokens; ready for immediate interactive user test-drive on `127.0.0.1:5173` and automated Playwright QA in Milestone B.
+- **4-QA-Camera Visual Screenshot Capture**: Deferred to Milestone B Playwright harness (live 3D boot, HUD, draw-call count `61–62 DC`, zero errors/404s, and `KeyW` driving physics verified in live browser).

@@ -528,20 +528,7 @@ export function buildHongKongDecals(
   const hs = spline.getSample(hysIdx);
   const hysTex = createHysanScreenTexture();
 
-  // Animated TSL material driven by uElapsed (NaN-safe)
-  const hysMat = new THREE.MeshBasicNodeMaterial({
-    map: hysTex,
-    side: THREE.DoubleSide,
-  });
-  const huv = uv();
-  const scanline = sin(huv.y.mul(40.0).sub(uElapsed.mul(3.2))).mul(0.08).add(0.96);
-  const glowPulse = sin(uElapsed.mul(1.4)).mul(0.12).add(1.18);
-  hysMat.colorNode = clamp(
-    vec3(0.28, 0.72, 1.0).mul(scanline).mul(glowPulse).add(vec3(0.08, 0.14, 0.28)),
-    vec3(0.0),
-    vec3(3.2)
-  );
-  // Also overlay crisp signage decal right onto the Hysan screen front face
+  // Crisp signage decal snapped onto the Hysan screen front face
   const hysDecalMat = new THREE.MeshStandardMaterial({
     map: hysTex,
     emissiveMap: hysTex,
@@ -686,8 +673,6 @@ export function buildHongKongDecals(
       hysDecalMat.emissiveIntensity = 1.95 + Math.sin(t * 1.6) * 0.25;
     },
   };
-  // Keep unused node mat reference disposed safely
-  hysMat.dispose();
 
   return {
     animated,

@@ -102,6 +102,8 @@ export async function createWebGPUEngine(canvas: HTMLCanvasElement): Promise<Eng
   renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Manual RAF loop must reset per-frame renderer.info metrics explicitly
+  renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x071020, 0.0022);
@@ -113,7 +115,12 @@ export async function createWebGPUEngine(canvas: HTMLCanvasElement): Promise<Eng
     950
   );
 
-  buildNightSkyEnvironment(renderer, scene);
+  try {
+    buildNightSkyEnvironment(renderer, scene);
+  } catch (err) {
+    console.warn('PMREM sky init warning, using solid night background fallback:', err);
+    scene.background = new THREE.Color(0x071020);
+  }
 
   // Hard Requirement: AmbientLight <= 0.03
   const ambient = new THREE.AmbientLight(0x88aaff, 0.028);
@@ -261,6 +268,7 @@ export async function createWebGPUEngine(canvas: HTMLCanvasElement): Promise<Eng
   };
 
   const render = (): void => {
+    renderer.info.reset();
     renderPipeline.render();
   };
 

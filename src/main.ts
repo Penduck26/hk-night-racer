@@ -4,7 +4,7 @@ import { SeededRNG } from './core/rng';
 import { SimulationClock } from './core/clock';
 import { createWebGPUEngine } from './engine/renderer';
 import { TrackSpline, type TrackProjection } from './world/trackSpline';
-import { loadHeroCarModel, loadTrackModel } from './world/assets';
+import { loadAllModels } from './world/assets';
 import { buildInstancedCorridor } from './world/instancedProps';
 import { buildHongKongDecals } from './world/hkDecals';
 import { InputController, type DriveInputState } from './controls/input';
@@ -16,31 +16,66 @@ import { installTestHooks } from './debug/testHooks';
 
 const HITSTOP_DURATION_SEC = 0.04; // 40ms collision micro-hitstop
 
+function showFatalLoadingError(stage: string, err: unknown): void {
+  const detail =
+    err instanceof Error ? `${err.message}${err.stack ? `\n\n${err.stack}` : ''}` : String(err);
+  const statusEl = document.getElementById('loading-status');
+  const errEl = document.getElementById('loading-error');
+  const overlayEl = document.getElementById('loading-overlay');
+  if (overlayEl) {
+    overlayEl.classList.remove('fade-out');
+  }
+  if (statusEl) {
+    statusEl.textContent = `載入失敗 (${stage})`;
+  }
+  if (errEl) {
+    errEl.textContent = `[${stage}]\n${detail}`;
+    errEl.classList.remove('hidden');
+  }
+  console.error(`[HK Night Racer] Fatal error during "${stage}":`, err);
+}
+
 async function bootstrap(): Promise<void> {
+  let activeStage = 'init';
+  let gameplayReady = false;
+
+  window.addEventListener('error', (ev) => {
+    if (!gameplayReady) {
+      showFatalLoadingError(activeStage, ev.error || ev.message || 'Unknown window error');
+    }
+  });
+  window.addEventListener('unhandledrejection', (ev) => {
+    if (!gameplayReady) {
+      showFatalLoadingError(activeStage, ev.reason || 'Unhandled promise rejection');
+    }
+  });
+
   const layout = layoutJson as unknown as LayoutConfig;
   const rng = new SeededRNG(20260852);
   const clock = new SimulationClock();
   const spline = new TrackSpline(layout);
   const hud = new RaceHud(layout, spline);
 
+  activeStage = 'WebGPU / WebGL2 Renderer Init';
   hud.setLoading(15, 'Initializing Three.js WebGPU / AgX RenderPipeline...');
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const engine = await createWebGPUEngine(canvas);
 
-  hud.setLoading(38, 'Loading Draco/WebP 1.5km HK Track & Huracán...');
-  const [trackAsset, heroCarAsset] = await Promise.all([
-    loadTrackModel(),
-    loadHeroCarModel(),
-  ]);
+  activeStage = 'Draco / WebP GLB Models';
+  const { track: trackAsset, heroCar: heroCarAsset } = await loadAllModels((pct, msg) => {
+    hud.setLoading(pct, msg);
+  });
   engine.scene.add(trackAsset.root);
   engine.scene.add(heroCarAsset.root);
 
-  hud.setLoading(62, 'Building GPU InstancedMesh corridor & 4-zone HK decals...');
+  activeStage = 'Instanced Corridor & HK Decals';
+  hud.setLoading(66, 'Building GPU InstancedMesh corridor & 4-zone HK decals...');
   const instancedCorridor = buildInstancedCorridor(engine.scene, layout, spline, rng);
   const hkDecals = buildHongKongDecals(engine.scene, layout, spline, rng);
   clock.register(instancedCorridor.skyLasers);
   clock.register(hkDecals.animated);
 
+  activeStage = 'Rapier3D 60Hz Vehicle Physics';
   hud.setLoading(84, 'Running 60-step Rapier 4-wheel silent pre-settle...');
   const physics = await VehiclePhysicsWorld.create(
     layout,
@@ -151,7 +186,6 @@ async function bootstrap(): Promise<void> {
     const t = physics.telemetry;
     spline.project(t.position.x, t.position.z, projScratch);
 
-    // Track lap completion cleanly (cross 50% checkpoint then wrap past start gantry)
     if (projScratch.progress > 0.42 && projScratch.progress < 0.68) {
       passedMidpoint = true;
     }
@@ -195,7 +229,8 @@ async function bootstrap(): Promise<void> {
     hudScratch.lapTimeSec = lapTimeSec;
     hudScratch.bestLapSec = bestLapSec;
     hudScratch.fps = smoothedFps;
-    hudScratch.drawCalls = engine.renderer.info.render.calls;
+    const renderInfo = engine.renderer.info.render as { drawCalls?: number; calls: number };
+    hudScratch.drawCalls = renderInfo.drawCalls ?? renderInfo.calls;
     hud.update(hudScratch);
   };
 
@@ -216,8 +251,12 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('resize', () => engine.resize());
 
-  hud.setLoading(100, `Ready (${engine.backendName}) — 1.48 km HK Island Corridor`);
+  activeStage = 'Initial Frame Render';
+  hud.setLoading(96, `Compiling ${engine.backendName} shaders for first frame...`);
   engine.render();
+
+  gameplayReady = true;
+  hud.setLoading(100, `Ready (${engine.backendName}) — 1.48 km HK Island Corridor`);
   hud.showGameplay(engine.backendName);
 
   const frameLoop = (now: number): void => {
@@ -237,9 +276,5 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((err) => {
-  const statusEl = document.getElementById('loading-status');
-  if (statusEl) {
-    statusEl.textContent = `Init Error: ${err instanceof Error ? err.message : String(err)}`;
-  }
-  console.error('HK Night Racer bootstrap failed:', err);
+  showFatalLoadingError('Bootstrap', err);
 });

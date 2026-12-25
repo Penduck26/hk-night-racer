@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 export interface LoadedHeroCar {
@@ -22,13 +22,88 @@ export interface LoadedTrack {
   triangleCount: number;
 }
 
-function createLoader(): GLTFLoader {
-  const draco = new DRACOLoader();
-  draco.setDecoderPath('/draco/');
-  draco.setDecoderConfig({ type: 'wasm' });
-  const loader = new GLTFLoader();
-  loader.setDRACOLoader(draco);
-  return loader;
+export interface LoadedModelsBundle {
+  track: LoadedTrack;
+  heroCar: LoadedHeroCar;
+}
+
+function resolveRelativeUrl(relPath: string): string {
+  return new URL(relPath, window.location.href).href;
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timerId = 0;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = window.setTimeout(() => {
+      reject(new Error(`Timeout after ${Math.round(ms / 1000)}s while ${label}`));
+    }, ms);
+  });
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    window.clearTimeout(timerId);
+  }
+}
+
+/**
+ * Verifies Draco decoder assets and GLB binaries before handing them to DRACOLoader's Web Worker
+ * so an unexpected 404 or SPA index.html fallback throws a clear error immediately instead of
+ * silently hanging inside the Draco Worker.
+ */
+async function preflightBinaryAssets(
+  dracoDirUrl: string,
+  trackUrl: string,
+  carUrl: string
+): Promise<void> {
+  const wrapperUrl = new URL('draco_wasm_wrapper.js', dracoDirUrl).href;
+  const wasmUrl = new URL('draco_decoder.wasm', dracoDirUrl).href;
+
+  // 1. Verify draco_wasm_wrapper.js is real JS (not HTML fallback)
+  const jsRes = await withTimeout(fetch(wrapperUrl), 10000, `fetching ${wrapperUrl}`);
+  if (!jsRes.ok) {
+    throw new Error(`Draco JS wrapper HTTP ${jsRes.status}: ${wrapperUrl}`);
+  }
+  const jsHead = (await jsRes.text()).trimStart().slice(0, 32);
+  if (jsHead.startsWith('<')) {
+    throw new Error(`Draco JS wrapper returned HTML instead of JS (check public/draco/): ${wrapperUrl}`);
+  }
+
+  // 2. Verify draco_decoder.wasm starts with WebAssembly magic header \0asm
+  const wasmRes = await withTimeout(fetch(wasmUrl), 10000, `fetching ${wasmUrl}`);
+  if (!wasmRes.ok) {
+    throw new Error(`Draco WASM HTTP ${wasmRes.status}: ${wasmUrl}`);
+  }
+  const wasmBuf = new Uint8Array(await wasmRes.arrayBuffer());
+  if (
+    wasmBuf.length < 4 ||
+    wasmBuf[0] !== 0x00 ||
+    wasmBuf[1] !== 0x61 ||
+    wasmBuf[2] !== 0x73 ||
+    wasmBuf[3] !== 0x6d
+  ) {
+    throw new Error(`Invalid Draco WASM binary header (got ${wasmBuf.length} bytes): ${wasmUrl}`);
+  }
+
+  // 3. Verify track.glb & hero_car.glb return valid glTF magic header ("glTF")
+  for (const [label, url] of [
+    ['track.glb', trackUrl],
+    ['hero_car.glb', carUrl],
+  ] as const) {
+    const res = await withTimeout(fetch(url), 10000, `fetching ${label}`);
+    if (!res.ok) {
+      throw new Error(`${label} HTTP ${res.status}: ${url}`);
+    }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (
+      buf.length < 12 ||
+      buf[0] !== 0x67 ||
+      buf[1] !== 0x6c ||
+      buf[2] !== 0x54 ||
+      buf[3] !== 0x46
+    ) {
+      throw new Error(`${label} is not a valid GLB binary (got ${buf.length} bytes): ${url}`);
+    }
+  }
 }
 
 function countTriangles(obj: THREE.Object3D): number {
@@ -107,7 +182,6 @@ function splitMergedWheelMesh(
     const g = new THREE.BufferGeometry();
     const posArr = new Float32Array(b.pos);
 
-    // Compute exact geometric bounding-box center so spin & steering rotate cleanly around axle center
     let minX = Infinity, maxX = -Infinity;
     let minY = Infinity, maxY = -Infinity;
     let minZ = Infinity, maxZ = -Infinity;
@@ -156,9 +230,7 @@ function splitMergedWheelMesh(
   return out;
 }
 
-export async function loadTrackModel(): Promise<LoadedTrack> {
-  const loader = createLoader();
-  const gltf = await loader.loadAsync('/assets/models/track.glb');
+function finalizeTrack(gltf: GLTF): LoadedTrack {
   const root = gltf.scene;
   root.name = 'track_glb_root';
 
@@ -176,7 +248,6 @@ export async function loadTrackModel(): Promise<LoadedTrack> {
         // Hard Requirement (AGENTS.md §1.2): every wall/shell/facade uses DoubleSide shadows
         m.shadowSide = THREE.DoubleSide;
         if (mesh.name === 'zone4_sky_lasers') {
-          // Hide static laser shell in GLB; replaced by deterministic animated InstancedMesh lasers
           mesh.visible = false;
         }
         if (mesh.name === 'zone3_hysan_mega_led_screen') {
@@ -193,9 +264,7 @@ export async function loadTrackModel(): Promise<LoadedTrack> {
   };
 }
 
-export async function loadHeroCarModel(): Promise<LoadedHeroCar> {
-  const loader = createLoader();
-  const gltf = await loader.loadAsync('/assets/models/hero_car.glb');
+function finalizeHeroCar(gltf: GLTF): LoadedHeroCar {
   const srcRoot = gltf.scene;
 
   const root = new THREE.Group();
@@ -203,7 +272,6 @@ export async function loadHeroCarModel(): Promise<LoadedHeroCar> {
 
   const chassisBody = new THREE.Group();
   chassisBody.name = 'chassis_body';
-  // Rotate +PI around Y so native glTF -Z forward aligns with Rapier chassis +Z forward
   chassisBody.rotation.y = Math.PI;
   root.add(chassisBody);
 
@@ -211,7 +279,6 @@ export async function loadHeroCarModel(): Promise<LoadedHeroCar> {
   let baseTaillightEmissive = 7.5;
   let mergedWheelMesh: THREE.Mesh | null = null;
 
-  // Check if the GLB already contains 4 distinct wheel_* nodes
   const existingFL = srcRoot.getObjectByName('wheel_fl');
   const existingFR = srcRoot.getObjectByName('wheel_fr');
   const existingRL = srcRoot.getObjectByName('wheel_rl');
@@ -225,7 +292,6 @@ export async function loadHeroCarModel(): Promise<LoadedHeroCar> {
       const mat = mesh.material as THREE.MeshStandardMaterial;
       if (mat) {
         mat.shadowSide = THREE.DoubleSide;
-        // Identify red rear taillight emissive material (PaletteMaterial005 / crimson emissive)
         if (
           mat.emissive &&
           mat.emissive.r > 0.7 &&
@@ -237,7 +303,6 @@ export async function loadHeroCarModel(): Promise<LoadedHeroCar> {
         }
       }
 
-      // Detect merged 4-wheel primitive (spans X ~ [-1.05, +1.05], Y ~ [0, 0.69], Z ~ [-1.64, +1.65])
       if (!existingFL && mesh.geometry.attributes.position) {
         mesh.geometry.computeBoundingBox();
         const bb = mesh.geometry.boundingBox;
@@ -279,13 +344,11 @@ export async function loadHeroCarModel(): Promise<LoadedHeroCar> {
     (mergedWheelMesh as THREE.Mesh).removeFromParent();
     chassisBody.add(srcRoot);
 
-    // Rotate each wheel mesh inside its group by PI around Y to match +Z forward orientation
     (['fl', 'fr', 'rl', 'rr'] as const).forEach((k) => {
       split[k].children[0].rotation.y = Math.PI;
     });
     wheels = split;
   } else {
-    // Fallback procedural wheel visuals if neither named nor detected
     chassisBody.add(srcRoot);
     const tireMat = new THREE.MeshStandardMaterial({
       color: 0x16171a,
@@ -319,4 +382,51 @@ export async function loadHeroCarModel(): Promise<LoadedHeroCar> {
     baseTaillightEmissive,
     triangleCount: countTriangles(root),
   };
+}
+
+/**
+ * Loads both track.glb and hero_car.glb using ONE shared, preflight-verified DRACOLoader
+ * with relative URL resolution (proxy/subpath safe) and explicit timeout protection.
+ */
+export async function loadAllModels(
+  onProgress?: (percent: number, status: string) => void
+): Promise<LoadedModelsBundle> {
+  const dracoDirUrl = resolveRelativeUrl('./draco/');
+  const trackUrl = resolveRelativeUrl('./assets/models/track.glb');
+  const carUrl = resolveRelativeUrl('./assets/models/hero_car.glb');
+
+  onProgress?.(28, 'Verifying local Draco WASM decoder & GLB assets...');
+  await preflightBinaryAssets(dracoDirUrl, trackUrl, carUrl);
+
+  const draco = new DRACOLoader();
+  draco.setDecoderPath(dracoDirUrl);
+  draco.setWorkerLimit(2);
+  draco.preload();
+
+  const loader = new GLTFLoader();
+  loader.setDRACOLoader(draco);
+
+  try {
+    onProgress?.(40, 'Decoding Draco/WebP 1.5km HK Track (track.glb)...');
+    const trackGltf = await withTimeout(
+      loader.loadAsync(trackUrl),
+      20000,
+      'decoding track.glb via Draco Worker'
+    );
+
+    onProgress?.(54, 'Decoding Draco/WebP Huracán (hero_car.glb)...');
+    const carGltf = await withTimeout(
+      loader.loadAsync(carUrl),
+      20000,
+      'decoding hero_car.glb via Draco Worker'
+    );
+
+    return {
+      track: finalizeTrack(trackGltf),
+      heroCar: finalizeHeroCar(carGltf),
+    };
+  } finally {
+    // Cleanly terminate Draco Worker pool once both GLBs are decoded
+    draco.dispose();
+  }
 }
