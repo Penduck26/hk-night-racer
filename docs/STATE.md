@@ -4,10 +4,12 @@
 `MILESTONE_A_PLAYABLE_1P5KM_CORRIDOR_COMPLETE` (Playable 1.5 km 4-zone Hong Kong Island rainy-night supercar drift system built on Three.js r185 `three/webgpu` `WebGPURenderer` + `RenderPipeline` + `AgXToneMapping` with WebGL2 fallback, Rapier 60Hz 4-wheel Raycast Huracán physics, 4-zone HK signage decals, GPU `InstancedMesh` props, 2D real-time minimap HUD, Web Audio V10 + Zone 1 tunnel reverb, and deterministic `window.__THREE_GAME_TEST_HOOKS__`.)
 
 ## `confirmed`
-- **Draco/WebP Blender 5.3 Models Verified & Loaded**:
-  - `public/assets/models/track.glb` (`68.2 KB`, 11 batched meshes, ~`17.7k` tris, `KHR_draco_mesh_compression` + `EXT_texture_webp`).
-  - `public/assets/models/hero_car.glb` (`29.4 KB`, `6,608` tris — well under `<= 45,000` tris budget). Runtime loader (`src/world/assets.ts`) automatically splits the compressed wheel primitive by `(x, z)` quadrant around exact geometric centroids into independent `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` nodes and binds the rear taillight emissive material for real-time hard-braking intensity boost.
-  - Local Draco WASM decoders vendored in `public/draco/` (`draco_decoder.js`, `draco_decoder.wasm`, `draco_wasm_wrapper.js`) guaranteeing zero external CDN fetches and zero 404s.
+- **Standard Non-Draco WebP Blender 5.3 Models Verified & Loaded (Zero Web Workers)**:
+  - Decompressed both GLBs via `@gltf-transform/core` + `draco3dgltf` to remove `KHR_draco_mesh_compression` while preserving `EXT_texture_webp`, `KHR_materials_clearcoat`, `KHR_materials_emissive_strength`, normals, UVs, and hierarchy — completely eliminating `DRACOLoader` Blob Web Worker hangs in sandboxed preview iframes:
+    - `public/assets/models/track.glb`: `68.2 KB` -> **`1,174.6 KB`** (11 batched meshes, ~`17.7k` tris, `extReq=['EXT_texture_webp']`).
+    - `public/assets/models/hero_car.glb`: `29.4 KB` -> **`235.8 KB`** (`6,608` tris — well under `<= 45,000` tris budget, `extReq=['EXT_texture_webp']`).
+  - Runtime loader (`src/world/assets.ts`) inspects each GLB's JSON chunk header in memory (`glbUsesDraco`) and parses standard non-Draco GLBs directly via `GLTFLoader.parseAsync(buffer, modelsDirUrl)` with **ZERO Web Workers**, while keeping a lazy `DRACOLoader` backup with `setDecoderConfig({ type: 'js' })` for any future Draco asset. Removed hardcoded `http://127.0.0.1:5173/` fallback to avoid `localhost` vs `127.0.0.1` cross-origin issues.
+  - Local Draco decoders remain vendored in `public/draco/` as backup with zero external CDN fetches and zero 404s.
 - **WebGPU Engine & Performance Protection (`src/engine/renderer.ts`, `src/world/instancedProps.ts`)**:
   - Three.js `0.185.1` `three/webgpu` (`WebGPURenderer` + `RenderPipeline` + `AgXToneMapping` + NaN-clamped TSL `bloom`, automatic WebGL2 fallback, `pixelRatio <= 1.6`).
   - Single unified shader clock `uElapsed = uniform(0)` (`src/core/clock.ts`) + deterministic `SeededRNG` (`src/core/rng.ts`); static audit verified **0** occurrences of `Math.random`, `EffectComposer`, `UnrealBloomPass`, or `renderAsync` across `src/`.

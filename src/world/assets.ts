@@ -27,7 +27,7 @@ export interface LoadedModelsBundle {
   heroCar: LoadedHeroCar;
 }
 
-function getSafeBaseUrl(): URL {
+function getSafeBaseUrl(): URL | null {
   const envBase =
     typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL
       ? import.meta.env.BASE_URL
@@ -68,12 +68,16 @@ function getSafeBaseUrl(): URL {
     }
   }
 
-  return new URL('http://127.0.0.1:5173/');
+  // Never hardcode 127.0.0.1 vs localhost (prevents cross-origin Worker/fetch blocks)
+  return null;
 }
 
 export function resolveAssetUrl(path: string): string {
   const cleanPath = (path || '').replace(/^\/+/, '').replace(/^\.\//, '');
   const baseUrl = getSafeBaseUrl();
+  if (!baseUrl) {
+    return `./${cleanPath}`;
+  }
   return new URL(cleanPath, baseUrl).href;
 }
 
@@ -92,62 +96,43 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): P
 }
 
 /**
- * Verifies Draco decoder assets and GLB binaries before handing them to DRACOLoader's Web Worker
- * so an unexpected 404 or SPA index.html fallback throws a clear error immediately instead of
- * silently hanging inside the Draco Worker.
+ * Fetches a GLB binary once and validates its 4-byte "glTF" magic header.
  */
-async function preflightBinaryAssets(
-  wrapperUrl: string,
-  wasmUrl: string,
-  trackUrl: string,
-  carUrl: string
-): Promise<void> {
-  // 1. Verify draco_wasm_wrapper.js is real JS (not HTML fallback)
-  const jsRes = await withTimeout(fetch(wrapperUrl), 10000, `fetching ${wrapperUrl}`);
-  if (!jsRes.ok) {
-    throw new Error(`Draco JS wrapper HTTP ${jsRes.status}: ${wrapperUrl}`);
+async function fetchGlbBuffer(url: string, label: string): Promise<ArrayBuffer> {
+  const res = await withTimeout(fetch(url), 15000, `fetching ${label}`);
+  if (!res.ok) {
+    throw new Error(`${label} HTTP ${res.status}: ${url}`);
   }
-  const jsHead = (await jsRes.text()).trimStart().slice(0, 32);
-  if (jsHead.startsWith('<')) {
-    throw new Error(`Draco JS wrapper returned HTML instead of JS (check public/draco/): ${wrapperUrl}`);
-  }
-
-  // 2. Verify draco_decoder.wasm starts with WebAssembly magic header \0asm
-  const wasmRes = await withTimeout(fetch(wasmUrl), 10000, `fetching ${wasmUrl}`);
-  if (!wasmRes.ok) {
-    throw new Error(`Draco WASM HTTP ${wasmRes.status}: ${wasmUrl}`);
-  }
-  const wasmBuf = new Uint8Array(await wasmRes.arrayBuffer());
+  const buffer = await res.arrayBuffer();
+  const header = new Uint8Array(buffer, 0, Math.min(12, buffer.byteLength));
   if (
-    wasmBuf.length < 4 ||
-    wasmBuf[0] !== 0x00 ||
-    wasmBuf[1] !== 0x61 ||
-    wasmBuf[2] !== 0x73 ||
-    wasmBuf[3] !== 0x6d
+    header.length < 12 ||
+    header[0] !== 0x67 ||
+    header[1] !== 0x6c ||
+    header[2] !== 0x54 ||
+    header[3] !== 0x46
   ) {
-    throw new Error(`Invalid Draco WASM binary header (got ${wasmBuf.length} bytes): ${wasmUrl}`);
+    throw new Error(`${label} is not a valid GLB binary (got ${buffer.byteLength} bytes): ${url}`);
   }
+  return buffer;
+}
 
-  // 3. Verify track.glb & hero_car.glb return valid glTF magic header ("glTF")
-  for (const [label, url] of [
-    ['track.glb', trackUrl],
-    ['hero_car.glb', carUrl],
-  ] as const) {
-    const res = await withTimeout(fetch(url), 10000, `fetching ${label}`);
-    if (!res.ok) {
-      throw new Error(`${label} HTTP ${res.status}: ${url}`);
-    }
-    const buf = new Uint8Array(await res.arrayBuffer());
-    if (
-      buf.length < 12 ||
-      buf[0] !== 0x67 ||
-      buf[1] !== 0x6c ||
-      buf[2] !== 0x54 ||
-      buf[3] !== 0x46
-    ) {
-      throw new Error(`${label} is not a valid GLB binary (got ${buf.length} bytes): ${url}`);
-    }
+/**
+ * Inspects the GLB JSON chunk header in memory to check whether KHR_draco_mesh_compression is used.
+ * Standard uncompressed GLBs bypass DRACOLoader completely (zero Web Workers, instant parsing).
+ */
+function glbUsesDraco(buffer: ArrayBuffer): boolean {
+  if (buffer.byteLength < 20) return false;
+  const view = new DataView(buffer);
+  const chunkLength = view.getUint32(12, true);
+  const chunkType = view.getUint32(16, true);
+  // 0x4E4F534A === 'JSON'
+  if (chunkType !== 0x4e4f534a || 20 + chunkLength > buffer.byteLength) {
+    return false;
   }
+  const jsonBytes = new Uint8Array(buffer, 20, chunkLength);
+  const jsonText = new TextDecoder('utf-8').decode(jsonBytes);
+  return jsonText.includes('KHR_draco_mesh_compression');
 }
 
 function countTriangles(obj: THREE.Object3D): number {
@@ -167,8 +152,8 @@ function countTriangles(obj: THREE.Object3D): number {
 }
 
 /**
- * Splits a merged wheel BufferGeometry (from gltf-transform Draco optimization) into 4 independent
- * wheel meshes centered around their exact geometric centroids so steering & spin pivot cleanly.
+ * Splits a merged wheel BufferGeometry into 4 independent wheel meshes centered around
+ * their exact geometric centroids so steering & spin pivot cleanly.
  */
 function splitMergedWheelMesh(
   sourceMesh: THREE.Mesh
@@ -429,43 +414,51 @@ function finalizeHeroCar(gltf: GLTF): LoadedHeroCar {
 }
 
 /**
- * Loads both track.glb and hero_car.glb using ONE shared, preflight-verified DRACOLoader
- * with relative URL resolution (proxy/subpath safe) and explicit timeout protection.
+ * Loads track.glb and hero_car.glb with zero-Worker direct GLTFLoader.parseAsync for standard
+ * uncompressed WebP GLBs, while keeping a lazy JS-mode DRACOLoader backup for any future Draco GLB.
  */
 export async function loadAllModels(
   onProgress?: (percent: number, status: string) => void
 ): Promise<LoadedModelsBundle> {
-  const dracoDirRaw = resolveAssetUrl('draco/');
-  const dracoDirUrl = dracoDirRaw.endsWith('/') ? dracoDirRaw : `${dracoDirRaw}/`;
-  const wrapperUrl = resolveAssetUrl('draco/draco_wasm_wrapper.js');
-  const wasmUrl = resolveAssetUrl('draco/draco_decoder.wasm');
+  const modelsDirRaw = resolveAssetUrl('assets/models/');
+  const modelsDirUrl = modelsDirRaw.endsWith('/') ? modelsDirRaw : `${modelsDirRaw}/`;
   const trackUrl = resolveAssetUrl('assets/models/track.glb');
   const carUrl = resolveAssetUrl('assets/models/hero_car.glb');
 
-  onProgress?.(28, 'Verifying local Draco WASM decoder & GLB assets...');
-  await preflightBinaryAssets(wrapperUrl, wasmUrl, trackUrl, carUrl);
+  onProgress?.(30, 'Fetching 1.5km HK Track & Huracán GLB models...');
+  const [trackBuf, carBuf] = await Promise.all([
+    fetchGlbBuffer(trackUrl, 'track.glb'),
+    fetchGlbBuffer(carUrl, 'hero_car.glb'),
+  ]);
 
-  const draco = new DRACOLoader();
-  draco.setDecoderPath(dracoDirUrl);
-  draco.setWorkerLimit(2);
-  draco.preload();
-
+  const needsDraco = glbUsesDraco(trackBuf) || glbUsesDraco(carBuf);
   const loader = new GLTFLoader();
-  loader.setDRACOLoader(draco);
+  let dracoBackup: DRACOLoader | null = null;
+
+  if (needsDraco) {
+    // Backup JS-only Draco decoder (only instantiated if a future model uses KHR_draco_mesh_compression)
+    const dracoDirRaw = resolveAssetUrl('draco/');
+    const dracoDirUrl = dracoDirRaw.endsWith('/') ? dracoDirRaw : `${dracoDirRaw}/`;
+    dracoBackup = new DRACOLoader();
+    dracoBackup.setDecoderPath(dracoDirUrl);
+    dracoBackup.setDecoderConfig({ type: 'js' });
+    dracoBackup.setWorkerLimit(1);
+    loader.setDRACOLoader(dracoBackup);
+  }
 
   try {
-    onProgress?.(40, 'Decoding Draco/WebP 1.5km HK Track (track.glb)...');
+    onProgress?.(44, 'Parsing 1.5km HK Track (track.glb)...');
     const trackGltf = await withTimeout(
-      loader.loadAsync(trackUrl),
-      20000,
-      'decoding track.glb via Draco Worker'
+      loader.parseAsync(trackBuf, modelsDirUrl),
+      15000,
+      'parsing track.glb'
     );
 
-    onProgress?.(54, 'Decoding Draco/WebP Huracán (hero_car.glb)...');
+    onProgress?.(56, 'Parsing Huracán supercar (hero_car.glb)...');
     const carGltf = await withTimeout(
-      loader.loadAsync(carUrl),
-      20000,
-      'decoding hero_car.glb via Draco Worker'
+      loader.parseAsync(carBuf, modelsDirUrl),
+      15000,
+      'parsing hero_car.glb'
     );
 
     return {
@@ -473,7 +466,8 @@ export async function loadAllModels(
       heroCar: finalizeHeroCar(carGltf),
     };
   } finally {
-    // Cleanly terminate Draco Worker pool once both GLBs are decoded
-    draco.dispose();
+    if (dracoBackup) {
+      dracoBackup.dispose();
+    }
   }
 }
