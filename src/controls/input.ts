@@ -46,6 +46,8 @@ export class InputController {
     };
     window.addEventListener('pointerdown', unlockOnce, { passive: true });
     window.addEventListener('touchstart', unlockOnce, { passive: true });
+    window.addEventListener('touchend', unlockOnce, { passive: true });
+    window.addEventListener('click', unlockOnce, { passive: true });
   }
 
   private bindKeyboard(): void {

@@ -13,6 +13,8 @@ export interface GameMetricsSnapshot {
   runId: string;
   seed: number;
   backend: 'WebGPU' | 'WebGL2';
+  physicsEngine: 'WASM' | 'JS-SAFE';
+  physicsFallbackReason: string | null;
   qualityMode: string;
   qualityTier: string;
   vfxDrawCalls: number;
@@ -26,6 +28,7 @@ export interface GameMetricsSnapshot {
   speedKmh: number;
   zone: string;
   inTunnel: boolean;
+  lateralOffset: number;
   carPos: [number, number, number];
   drifting: boolean;
 }
@@ -70,7 +73,7 @@ export interface TestHooksContext {
 
 export function installTestHooks(ctx: TestHooksContext): ThreeGameTestHooks {
   let currentSeed = 20260852;
-  const runId = `hk-night-racer-mB-${currentSeed}`;
+  const runId = `hk-night-racer-csp3m-${currentSeed}`;
 
   const countPointLights = (): number => {
     let count = 0;
@@ -124,18 +127,12 @@ export function installTestHooks(ctx: TestHooksContext): ThreeGameTestHooks {
       if (action === 'drift_burst') {
         // Accelerate into a high-speed controlled handbrake slide + dramatic exhaust backfire pop
         const fwd = ctx.physics.telemetry.forward;
-        ctx.physics.chassisBody.setLinvel(
-          { x: fwd.x * 36, y: 0, z: fwd.z * 36 },
-          true
-        );
+        ctx.physics.setLinearVelocity(fwd.x * 36, 0, fwd.z * 36);
         ctx.input.setOverride({ throttle: 1, brake: 0, steer: 0.85, handbrake: true }, 1.2);
         ctx.onDriftBurstVfx?.();
       } else if (action === 'hard_brake') {
         const fwd = ctx.physics.telemetry.forward;
-        ctx.physics.chassisBody.setLinvel(
-          { x: fwd.x * 32, y: 0, z: fwd.z * 32 },
-          true
-        );
+        ctx.physics.setLinearVelocity(fwd.x * 32, 0, fwd.z * 32);
         ctx.input.setOverride({ throttle: 0, brake: 1, steer: 0, handbrake: false }, 1.0);
       } else if (action === 'smash_bollard') {
         ctx.physics.launchTowardNearestCone();
@@ -155,6 +152,8 @@ export function installTestHooks(ctx: TestHooksContext): ThreeGameTestHooks {
         runId,
         seed: currentSeed,
         backend: ctx.engine.backendName,
+        physicsEngine: ctx.physics.engineMode,
+        physicsFallbackReason: ctx.physics.fallbackReason,
         qualityMode: ctx.engine.getQualityMode(),
         qualityTier: ctx.engine.getQualityPreset().tier,
         vfxDrawCalls: ctx.getVfxDrawCalls(),
@@ -168,6 +167,7 @@ export function installTestHooks(ctx: TestHooksContext): ThreeGameTestHooks {
         speedKmh: Number(t.speedKmh.toFixed(1)),
         zone: proj.zone,
         inTunnel: proj.inTunnel,
+        lateralOffset: Number(proj.lateralOffset.toFixed(2)),
         carPos: [
           Number(t.position.x.toFixed(2)),
           Number(t.position.y.toFixed(2)),

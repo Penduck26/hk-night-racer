@@ -1,5 +1,4 @@
 import * as THREE from 'three/webgpu';
-import RAPIER from '@dimforge/rapier3d-compat';
 import type { VehiclePhysicsWorld, VehicleTelemetry } from '../physics/vehiclePhysics';
 
 export class ChaseCameraController {
@@ -57,7 +56,7 @@ export class ChaseCameraController {
   /**
    * Low-angle widebody rear chase spring camera aligned to refs/06 & refs/07:
    * - FOV smoothly sweeps 52° -> 66° under acceleration
-   * - Anti-wall-clipping raycast against Rapier static track colliders
+   * - Anti-wall-clipping raycast (Rapier trimesh in WASM mode, spline corridor in JS-SAFE mode)
    * - Zero per-frame allocations
    */
   update(
@@ -101,22 +100,17 @@ export class ChaseCameraController {
     const rayLen = this.rayDir.length();
     if (rayLen > 0.25) {
       this.rayDir.multiplyScalar(1 / rayLen);
-      const ray = new RAPIER.Ray(
-        { x: rayOriginX, y: rayOriginY, z: rayOriginZ },
-        { x: this.rayDir.x, y: this.rayDir.y, z: this.rayDir.z }
+      const hitDist = physics.castCameraRay(
+        rayOriginX,
+        rayOriginY,
+        rayOriginZ,
+        this.rayDir.x,
+        this.rayDir.y,
+        this.rayDir.z,
+        rayLen
       );
-      const hit = physics.world.castRay(
-        ray,
-        rayLen,
-        true,
-        undefined,
-        undefined,
-        undefined,
-        physics.chassisBody,
-        (col) => physics.staticColliderHandles.has(col.handle)
-      );
-      if (hit && hit.timeOfImpact > 0.5 && hit.timeOfImpact < rayLen) {
-        const safeDist = Math.max(1.8, hit.timeOfImpact - 0.35);
+      if (hitDist !== null && hitDist > 0.5 && hitDist < rayLen) {
+        const safeDist = Math.max(1.8, hitDist - 0.35);
         this.desiredPos.set(
           rayOriginX + this.rayDir.x * safeDist,
           rayOriginY + this.rayDir.y * safeDist,

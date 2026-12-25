@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  base: '/',
+  base: process.env.GITHUB_ACTIONS === 'true' ? '/hk-night-racer/' : '/',
   server: {
     host: '127.0.0.1',
     port: 5173,

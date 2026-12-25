@@ -335,8 +335,11 @@ async function bootstrap(): Promise<void> {
   engine.render();
 
   gameplayReady = true;
-  hud.setLoading(100, `Ready (${engine.backendName}) — 1.48 km HK Island Corridor`);
-  hud.showGameplay(engine.backendName);
+  hud.setLoading(
+    100,
+    `Ready (${engine.backendName} · ${physics.engineMode}) — 1.48 km HK Island Corridor`
+  );
+  hud.showGameplay(engine.backendName, physics.engineMode);
 
   let paused = false;
   window.addEventListener('keydown', (e) => {

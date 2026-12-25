@@ -1,6 +1,5 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 export interface LoadedHeroCar {
   root: THREE.Group;
@@ -28,10 +27,11 @@ export interface LoadedModelsBundle {
 }
 
 function getSafeBaseUrl(): URL | null {
-  const envBase =
+  const rawBase =
     typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL
       ? import.meta.env.BASE_URL
       : '/';
+  const envBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 
   const candidates: string[] = [];
   if (typeof window !== 'undefined' && window.location && window.location.href) {
@@ -415,7 +415,7 @@ function finalizeHeroCar(gltf: GLTF): LoadedHeroCar {
 
 /**
  * Loads track.glb and hero_car.glb with zero-Worker direct GLTFLoader.parseAsync for standard
- * uncompressed WebP GLBs, while keeping a lazy JS-mode DRACOLoader backup for any future Draco GLB.
+ * uncompressed WebP GLBs (zero Web Workers, zero Draco WASM, strict CSP safe).
  */
 export async function loadAllModels(
   onProgress?: (percent: number, status: string) => void
@@ -431,43 +431,30 @@ export async function loadAllModels(
     fetchGlbBuffer(carUrl, 'hero_car.glb'),
   ]);
 
-  const needsDraco = glbUsesDraco(trackBuf) || glbUsesDraco(carBuf);
+  if (glbUsesDraco(trackBuf) || glbUsesDraco(carBuf)) {
+    throw new Error(
+      'Draco-compressed GLBs are disabled for strict CSP / zero-Worker compatibility; export standard uncompressed GLBs.'
+    );
+  }
+
   const loader = new GLTFLoader();
-  let dracoBackup: DRACOLoader | null = null;
 
-  if (needsDraco) {
-    // Backup JS-only Draco decoder (only instantiated if a future model uses KHR_draco_mesh_compression)
-    const dracoDirRaw = resolveAssetUrl('draco/');
-    const dracoDirUrl = dracoDirRaw.endsWith('/') ? dracoDirRaw : `${dracoDirRaw}/`;
-    dracoBackup = new DRACOLoader();
-    dracoBackup.setDecoderPath(dracoDirUrl);
-    dracoBackup.setDecoderConfig({ type: 'js' });
-    dracoBackup.setWorkerLimit(1);
-    loader.setDRACOLoader(dracoBackup);
-  }
+  onProgress?.(44, 'Parsing 1.5km HK Track (track.glb)...');
+  const trackGltf = await withTimeout(
+    loader.parseAsync(trackBuf, modelsDirUrl),
+    15000,
+    'parsing track.glb'
+  );
 
-  try {
-    onProgress?.(44, 'Parsing 1.5km HK Track (track.glb)...');
-    const trackGltf = await withTimeout(
-      loader.parseAsync(trackBuf, modelsDirUrl),
-      15000,
-      'parsing track.glb'
-    );
+  onProgress?.(56, 'Parsing Huracán supercar (hero_car.glb)...');
+  const carGltf = await withTimeout(
+    loader.parseAsync(carBuf, modelsDirUrl),
+    15000,
+    'parsing hero_car.glb'
+  );
 
-    onProgress?.(56, 'Parsing Huracán supercar (hero_car.glb)...');
-    const carGltf = await withTimeout(
-      loader.parseAsync(carBuf, modelsDirUrl),
-      15000,
-      'parsing hero_car.glb'
-    );
-
-    return {
-      track: finalizeTrack(trackGltf),
-      heroCar: finalizeHeroCar(carGltf),
-    };
-  } finally {
-    if (dracoBackup) {
-      dracoBackup.dispose();
-    }
-  }
+  return {
+    track: finalizeTrack(trackGltf),
+    heroCar: finalizeHeroCar(carGltf),
+  };
 }

@@ -49,6 +49,7 @@ export class RaceHud {
   private readonly gearValueEl = document.getElementById('gear-value')!;
   private readonly driftPillEl = document.getElementById('drift-pill')!;
   private readonly backendBadgeEl = document.getElementById('backend-badge')!;
+  private readonly physicsBadgeEl = document.getElementById('physics-badge');
   private readonly qualityBtnEl = document.getElementById('btn-quality') as HTMLButtonElement | null;
   private readonly portraitToastEl = document.getElementById('portrait-toast');
   private readonly portraitDismissBtnEl = document.getElementById('btn-dismiss-portrait');
@@ -181,8 +182,12 @@ export class RaceHud {
     this.loadingErrorEl.classList.remove('hidden');
   }
 
-  showGameplay(backendName: string): void {
+  showGameplay(backendName: string, physicsMode: 'WASM' | 'JS-SAFE' = 'WASM'): void {
     this.backendBadgeEl.textContent = backendName;
+    if (this.physicsBadgeEl) {
+      this.physicsBadgeEl.textContent = physicsMode;
+      this.physicsBadgeEl.classList.toggle('js-safe', physicsMode === 'JS-SAFE');
+    }
     this.hudEl.classList.remove('hidden');
     this.loadingEl.classList.add('fade-out');
     this.updateOrientationHint();

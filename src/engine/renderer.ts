@@ -106,12 +106,20 @@ export async function createWebGPUEngine(
     powerPreference: 'high-performance',
   });
 
+  canvas.addEventListener('webglcontextlost', (ev) => {
+    ev.preventDefault();
+  });
+
   try {
     await renderer.init();
     const isWebGPU = (renderer.backend as { isWebGPUBackend?: boolean })?.isWebGPUBackend === true;
     backendName = isWebGPU ? 'WebGPU' : 'WebGL2';
   } catch {
-    renderer.dispose();
+    try {
+      renderer.dispose();
+    } catch {
+      // ignore partial init dispose error
+    }
     renderer = new THREE.WebGPURenderer({
       canvas,
       antialias: true,
@@ -127,7 +135,7 @@ export async function createWebGPUEngine(
   let baseBloomThreshold = DEFAULT_TUNING.bloomThreshold;
   let baseBloomStrength = DEFAULT_TUNING.bloomStrength;
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, currentPreset.maxPixelRatio));
+  renderer.setPixelRatio(Math.min(Math.max(1, window.devicePixelRatio || 1), currentPreset.maxPixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   // Restrained cinematic grading: AgX Tone Mapping with exposure ~1.05
   renderer.toneMapping = THREE.AgXToneMapping;

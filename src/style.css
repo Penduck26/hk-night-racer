@@ -411,10 +411,36 @@ body,
   color: var(--amber);
 }
 
+.engine-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 #backend-badge {
   font-size: 10px;
   letter-spacing: 0.08em;
   color: var(--cyan);
+}
+
+.physics-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+  background: rgba(40, 216, 255, 0.14);
+  border: 1px solid rgba(40, 216, 255, 0.42);
+  color: #9ce8ff;
+}
+
+.physics-badge.js-safe {
+  background: rgba(40, 255, 184, 0.14);
+  border-color: rgba(40, 255, 184, 0.46);
+  color: #8affd4;
 }
 
 /* ============================================================================
