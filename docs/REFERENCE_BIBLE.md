@@ -1,6 +1,18 @@
 # REFERENCE_BIBLE.md — Visual, Architectural & Metric Alignment Guide
 
-> Source of truth mapping all **11 reference images** in [`refs/`](../refs/) to exact geometry, signage typography, PBR materials, Kelvin lighting temperatures, and vehicle proportions for **HK Night Racer**.
+> Source of truth mapping all **11 reference images** in [`refs/`](../refs/) to exact geometry, signage typography, PBR materials, Kelvin lighting temperatures, and vehicle proportions for **HK Night Racer** — upgraded to the **1.5 km High-Speed Hong Kong Island Closed-Loop Corridor** (`~450m × 280m` outer envelope, `~1,485m` centerline, `13.0m` road width, `4 × 350–400m` seamlessly connected drivable zones).
+
+---
+
+## Circuit Scale & Corridor Performance Architecture
+
+| Parameter | Specification | Performance / Gameplay Rationale |
+| --- | --- | --- |
+| Overall Footprint | `~455m × 282m` (`X ∈ [-227, +228]`, `Z ∈ [-141, +141]`) | Supports authentic `150–240 km/h` supercar pacing (~`35s` lap) with distinct visual transitions across all 4 zones |
+| Closed-Loop Length | `~1,484.8 m` (`Zone 1: 392m`, `Zone 2: 356m`, `Zone 3: 348m`, `Zone 4: 389m`) | Each zone spans `350m–400m` so all 10 environment refs breathe naturally without visual crowding |
+| Roadway & Curbs | `13.0 m` road width (`halfWidth = 6.5m`) + `0.15m` high (`0.02m` bevel) curbs | Wide 3-lane HK expressway feel; minimum centerline turn radius `24.0m`, max uphill grade `2.0%` |
+| Roadside Corridor Envelope | Strictly **`<= 20.0 m`** from road edges (plus sparse distant skyline anchors) | Keeps geometry lean and ensures zero overlap across the 1.5 km circuit (min non-adjacent clearance `98.2m`) |
+| Instancing & Batching | Streetlamps, tunnel arch ribs, cones, water barriers, vertical neon boxes & modular building bays use `InstancedMesh` / material-batched meshes | Strictly preserves `AGENTS.md` redlines (`draw calls <= 165`, `>= 60 FPS`, `<= 6` dynamic `PointLight`s) |
 
 ---
 
@@ -17,12 +29,12 @@
 
 ---
 
-## Zone 1: Western Harbour Crossing Tunnel Portal & Curved Split Bore (`refs/01` – `refs/03`)
+## Zone 1 (~390m): Western Harbour Crossing Tunnel Portal, Long Curved Bore & Split Exit (`refs/01` – `refs/03`)
 
 ### `refs/01_tunnel_entry.png` — Tunnel Portal & HKeToll Approach Gantry
 - **Structural Layout**:
   - 3-lane open-cut approach flanked by sloped cast-concrete retaining walls (`~4.5m–6.0m` high) topped with dark night-lit subtropical foliage.
-  - Concrete overhead gantry beam spanning full `11.0m` carriageway at `5.4m` clear height, supporting two stacked sign assemblies:
+  - Concrete overhead gantry beam spanning full `13.0m` carriageway at `5.6m` clear height, supporting two stacked sign assemblies:
     1. **Upper Dark LED Matrix (HKeToll)**: Black matte bezel housing amber/orange LED numerals + crisp white/cyan vehicle pictograms:
        - Left column: Motorcycle icon **`$8`** | Private car icon **`$20`**
        - Right column: Taxi icon **`$12.5`** | Bus/Truck icon **`$25`**
@@ -39,12 +51,12 @@
 
 ### `refs/02_tunnel_inside.png` — Curved Tunnel Bore & Continuous Dual LED Strips
 - **Structural Layout**:
-  - Sweeping curved tunnel vault (`11.0m` carriageway + `0.55m` narrow raised maintenance walkways on each side; crown height `5.8m`).
+  - Long sweeping curved tunnel vault (`~260m` enclosed bore, `13.0m` carriageway + `0.70m` narrow raised maintenance walkways on each side; clear width `14.4m`, crown height `6.0m`), reinforced by modular repeating arch ribs spaced every `16m` (`InstancedMesh` / batched).
   - Upper arch/ceiling: Dark soot-weathered charcoal concrete (`#141517`, roughness `0.88`) so overhead strips pop with dramatic contrast.
   - Lower walls (`0m–3.2m`): Curved/angled off-white/cream ceramic wall panels (`#C9C8BE`, roughness `0.32–0.42`, subtle vertical panel seams every `2.0m`) that catch soft red taillight and overhead light reflections.
   - Right walkway wall recesses: Steel emergency exit doors flanked by vertical warm-white bulkhead wall sconces (`3800K`).
 - **Lighting & Overhead Equipment**:
-  - **Two continuous parallel rows of recessed ceiling LED light tubes** (`5200K`, `#F4FAFF`) following the tunnel spline curve cleanly — core geometry + controlled emissive intensity so AgX retains crisp white lines without washing out the vault.
+  - **Two continuous parallel rows of recessed ceiling LED light tubes** (`5200K`, `#F4FAFF`) following the long tunnel spline curve cleanly — core geometry + controlled emissive intensity so AgX retains crisp white lines without washing out the vault.
   - Small suspended illuminated overhead SOS/CCTV sign boxes and subtle green ceiling lane-status indicator dots.
 - **Road Markings**: Double solid white centerline (`0.12m` each, `0.10m` gap) + solid white edge lines on dark damp asphalt.
 
@@ -55,79 +67,78 @@
     2. Center-left panel: **`Sai Ying Pun`** / **`Sheung Wan`** / **`西營盤・上環`** | bottom row: **`1A`** exit box + white downward arrow.
     3. Right wide panel: **`Central`** / **`中區`** | bottom row: **`1A`** box + downward arrow + Route **`4`** shield + downward arrow + Route **`4`** shield.
   - **Ceiling Lighting**: Dashed white LED strip rows (`5200K`) fanning from 2 lanes into 3–4 parallel curved light trails following the widening vault, accented by tiny green lane-open LEDs along the inner curve.
-  - **Left Curved Wall Chevrons**: Cream-beige concrete wall panels (`#C8C3AE`) featuring rhythmic clusters of bold **black-and-white reflective chevron arrows** (`>>>>` pointing right along the curve) — MUST be raycast-snapped `<= 0.01m` to the curved inner tunnel wall.
+  - **Left Curved Wall Chevrons**: Cream-beige concrete wall panels (`#C8C3AE`) featuring `14` rhythmic clusters of bold **black-and-white reflective chevron arrows** (`>>>>` pointing right along the curve) — MUST be raycast-snapped `<= 0.01m` to the curved inner tunnel wall.
   - **Road Markings**: Painted white lane-split directional arrow (`↑↗`) on asphalt, dashed white lane dividers, solid separation line.
 
 ---
 
-## Zone 2: Central Historic Granite Wall, Uphill Canyon & Connaught Rd Curved Footbridge (`refs/04` – `refs/06`)
+## Zone 2 (~356–400m): Central Historic Granite Wall Uphill Bend, Boulevard Canyon & Connaught Rd Footbridge (`refs/04` – `refs/06`)
 
 ### `refs/04_central_stonewall.png` — Historic Granite Retaining Wall & Central Towers
 - **Left Roadside (Hero Material Zone)**:
-  - **Hong Kong Historic Dressed Granite / Ashlar Retaining Wall** (`2.6m–3.2m` tall): Irregular rectangular weathered warm-grey/ochre granite blocks (`#7D725B`–`#5A5243`, roughness `0.78–0.90`) with deep recessed mortar joints.
+  - **Hong Kong Historic Dressed Granite / Ashlar Retaining Wall** (`3.1m` tall, spanning the sweeping `~140m` uphill climb from `Y = 1.0m` to `Y = 3.8m`): Irregular rectangular weathered warm-grey/ochre granite blocks (`#7D725B`–`#5A5243`, roughness `0.78–0.90`) with deep recessed mortar joints.
   - **Shader Spec**: Distance-gated **Parallax Occlusion Mapping (POM)** active within `0m–18m` of camera, fading cleanly into normal-mapped shading beyond `18m`. `shadowSide: THREE.DoubleSide`.
   - Topped by dark tropical foliage silhouette overhanging the stone coping.
   - **Pedestrian Guardrail**: Brushed galvanized steel HK standard roadside pedestrian railing (`1.05m` high, vertical infill bars + horizontal top/bottom rails) along sidewalk edge.
   - **Signage**: Iconic HK red-ringed circular **No Right Turn** sign (`0.60m` diameter, white disk, black right-turn arrow crossed by diagonal red slash) mounted on galvanized grey pole (`2.4m` tall) beside the stone wall.
   - **Roadside Edge**: Double yellow lines along curb + recessed dark cast-iron roadside stormwater drainage grating.
 - **Skyscraper Backdrop (Exact Landmarks)**:
-  - **Bank of China Tower (中銀大廈)**: Signature triangular prism massing with razor-sharp **X-braced cool-white/ice-blue LED exterior outline** (`#D8F4FF`, `6800K`) + twin rooftop needle spires.
-  - **Bank of America Tower**: Matte white architectural grid facade punctuated by vertical **crimson-red (`#FF2424`) and cool-blue/white (`#E0F0FF`) illuminated LED slit bars** and glowing top crown (`BANK OF AMERICA`).
-  - Adjacent glass office towers with vertical dotted cyan/magenta/green pixel strips and warm golden-yellow interior office floor bands (`3200K`, `#FFD48A`).
-- **Lighting**: Tall warm sodium streetlamp (`2600K`, `#FFAF4A`) bathing the granite wall and wet road.
+  - **Bank of China Tower (中銀大廈)**: Signature triangular prism massing (`135m` hero vista tower in Central infield) with razor-sharp **X-braced cool-white/ice-blue LED exterior outline** (`#D8F4FF`, `6800K`) + twin rooftop needle spires.
+  - **Bank of America Tower**: Matte white architectural grid facade (`88m`) punctuated by vertical **crimson-red (`#FF2424`) and cool-blue/white (`#E0F0FF`) illuminated LED slit bars** and glowing top crown (`BANK OF AMERICA`).
+  - Adjacent modular corridor facades strictly within `<= 20m` of road edges (`InstancedMesh`/batched) featuring dotted cyan/magenta/green pixel strips and warm golden-yellow interior office floor bands (`3200K`, `#FFD48A`).
+- **Lighting**: Instanced warm sodium streetlamps (`2600K`, `#FFAF4A`, `28m` spacing) bathing the granite wall and wet road.
 
 ### `refs/05_central_boulevard.png` — Central Skyscraper Canyon & Heritage Colonnade
 - **Canyon Proportion & Framing**:
-  - Deep high-contrast urban canyon connecting the uphill stone wall into the Connaught Rd straightaway.
+  - Deep high-contrast urban canyon (`<= 20m` roadside facade envelope) connecting the uphill granite wall into the Connaught Rd straightaway.
   - Left side: Dark ribbed curtain-wall tower with sleek vertical **lemon-gold/yellow LED accent strips** (`#E8FF45`) and dark canopy trees lining the curb.
   - Right side: Raised concrete median topped with dense trimmed green hedge (`0.9m` tall) backed by a warm-uplighted **neoclassical colonnade heritage facade** (`3000K` warm cream `#F3DFB8`, deep arched bays) contrasting against towering modern glass skyscrapers with glowing red/blue rooftop corporate logos.
-  - Scale & traffic cues: Authentic Hong Kong lane width (`3.5m` per lane, `11.0m` total carriageway) calibrated against HK red taxi and yellow double-decker Citybus proportions.
+  - Scale & traffic cues: Authentic Hong Kong expressway width (`13.0m` total carriageway across 3 wide lanes) calibrated against HK red taxi and yellow double-decker Citybus proportions.
 
 ### `refs/06_central_footbridge.png` — Connaught Road Central Curved Footbridge Straightaway
 - **Hero Architecture**:
-  - **Curved Teal / Blue-Green Arched Pedestrian Footbridge**: Iconic Connaught Road Central steel bowstring/arch truss painted weathered seafoam-teal (`#3D8B86`, metallic `0.35`, roughness `0.48`), spanning `~15m` across the carriageway at `5.6m` clear headroom, with glass/metal pedestrian enclosure and warm under-deck downlights (`3000K`).
-  - **Concrete Wall-Lamp Barriers**: Sloped brutalist concrete Jersey/retaining walls (`1.3m` left, `0.95m` right median) featuring **evenly spaced recessed warm-amber wall-washer bulkhead lights** (`2900K`, `#FFB95A`, spacing `~6.0m`) casting grazing pools across the concrete apron and wet asphalt.
+  - **Curved Teal / Blue-Green Arched Pedestrian Footbridge**: Iconic Connaught Road Central steel bowstring/arch truss painted weathered seafoam-teal (`#3D8B86`, metallic `0.35`, roughness `0.48`), spanning `17.6m` across the `13.0m` carriageway at `5.8m` clear headroom, with glass/metal pedestrian enclosure and warm under-deck downlights (`3000K`).
+  - **Concrete Wall-Lamp Barriers**: Sloped brutalist concrete Jersey/retaining walls (`1.3m` height) flanking the footbridge straightaway and featuring **evenly spaced recessed warm-amber wall-washer bulkhead lights** (`2900K`, `#FFB95A`, spacing `8.0m`) casting grazing pools across the concrete apron and wet asphalt.
 - **Skyline Framing**:
   - Cluster of dark midnight-blue glass Central towers (Exchange Square / Jardine / Central Plaza cues) rimmed with crisp **electric cyan (`#24C8FF`)** and **neon magenta (`#FF2E9A`)** vertical corner LED strips and warm office window grids.
 - **Chase-Cam Alignment**: Establishes the signature **low-angle rear chase camera** (`~1.25m` height, `~4.2m` behind rear bumper) showcasing the hero car's wide rear fenders, glowing horizontal red taillight bar, yellow HK rear plate, and reflections gliding across the wet lane.
 
 ---
 
-## Zone 3: Causeway Bay Hysan Mega-LED & Dense HK Neon Commercial Bend (`refs/07` – `refs/08`)
+## Zone 3 (~350m): Causeway Bay Hysan Mega-LED & High-Speed HK Neon S-Bend (`refs/07` – `refs/08`)
 
 ### `refs/07_cwb_hysan.jpg` — Hysan Place Style Giant Blue LED Corner
 - **Hero Landmark (Outer Corner Facade)**:
-  - **Massive Multi-Storey Curved/Wrapped Blue LED Mega-Screen** (`~16m` wide × `12m` tall, mounted above a `4.5m` glass retail podium): Animated cool electric-blue/cyan/white commercial video shader (`#1A6BFF` / `#66D4FF` / `#FFFFFF`, driven deterministically by `uElapsed`), casting a strong cool-blue sheen over the wet drift apex.
+  - **Massive Multi-Storey Curved/Wrapped Blue LED Mega-Screen** (`24.0m` wide × `16.0m` tall, mounted above a glass retail podium within the `20m` roadside envelope): Animated cool electric-blue/cyan/white commercial video shader (`#1A6BFF` / `#66D4FF` / `#FFFFFF`, driven deterministically by `uElapsed`), casting a strong cool-blue sheen over the high-speed corner entry.
   - Ground level: Bright retail showcase windows, glowing blue mall canopy sign (`#0F5CE8`), sidewalk trees lit from beneath by warm amber streetlamps (`2600K`).
   - Opposite side: Dark luxury boutique podium bays, upper vibrant cyan-blue billboard, low concrete planter median with green shrubs.
-  - Background vertical anchor: Slender illuminated white terraced skyscraper (Lee Garden / CWB tower silhouette) rising dead-center ahead of the straight/bend exit.
+  - Background vertical anchor: Slender illuminated white terraced skyscraper (Lee Garden / CWB tower silhouette) rising ahead of the S-bend entry.
 - **Vehicle Rear Alignment**: Confirms low-angle widebody Huracán rear perspective — wide sculpted rear diffuser, twin-side angular red LED taillight blades glowing onto wet asphalt, yellow HK rear license plate centered between exhaust/diffuser channels.
 
-### `refs/08_hk_neon_street.jpeg` — Dense Double-Decker Vertical HK Neon Corridor & Zebra Crossing
-- **Dense Neon Signage Architecture**:
-  - Tightly packed Hong Kong commercial canyon with **multi-tier double-decker vertical projecting neon/LED lightboxes** cantilevered over the sidewalks on steel brackets (`3.5m–16m` elevation):
+### `refs/08_hk_neon_street.jpeg` — High-Speed S-Bend Double-Decker HK Neon Corridor & Zebra Crossing
+- **Dense Neon Signage Architecture (Instanced / Batched within `<= 20m` Envelope)**:
+  - High-speed flowing S-bend (`min_r >= 26m`) framed by modular Hong Kong commercial podiums (`<= 20m` roadside depth) carrying **`44` multi-tier double-decker vertical projecting neon/LED lightboxes** cantilevered over the sidewalks on steel brackets (`4.2m–16.5m` elevation, batched across `5` neon color palettes for minimal draw calls):
     - Left facade: Deep-blue backlit **`citibank 花旗銀行`** fascia above ground-floor shops, topped by tightly stacked vertical traditional Chinese neon/acrylic signboards (crimson red `#FF2438`, warm cream `#FFF2D8`, golden amber `#FFB81C`, cobalt blue `#1B66FF`), plus exposed outdoor AC condenser units tucked between brackets.
     - Right facade: Bright white & red **`HSBC 滙豐`** ground-floor storefront fascia, wide horizontal red/black upper fashion billboard strip, and a vertical column of stacked multi-colored commercial sign boxes (electric blue, yellow, cyan, orange-red, black/white).
 - **Road & Street Furniture**:
-  - **Bold Golden-Yellow Hong Kong Zebra / Pedestrian Crossing Stripes** (`#F0B824` painted bars, `0.60m` wide, `0.60m` spacing) painted cleanly across the wet asphalt bend exit, accompanied by black-and-white/silver pedestrian guardrails and a central concrete traffic island with a twin-arm warm sodium streetlamp (`2500K`) and green traffic signal head.
+  - **Bold Golden-Yellow Hong Kong Zebra / Pedestrian Crossing Stripes** (`#F0B824` painted bars across the `13.0m` carriageway, `11` stripes) painted cleanly across the S-bend exit into Zone 4, accompanied by pedestrian guardrails and instanced warm sodium streetlamps (`2500K`).
 - **Color Temperature Contrast**: Warm golden-amber shop interiors & overhead streetlamps (`2500K–3000K`) colliding dynamically with crisp cyan/blue/magenta/red neon tubes (`6000K+`) across rain-slicked yellow crossing paint.
 
 ---
 
-## Zone 4: Victoria Harbour Night Skyline Distant Vista (`refs/09` – `refs/10`)
+## Zone 4 (~389m): Victoria Harbour Open Waterfront Top-Speed Straight & Sweeping Return Bend (`refs/09` – `refs/10`)
 
-### `refs/09_central_skyline_ref.jpeg` — Central Skyscraper Silhouette Proportions
-- **Relative Height & Massing Hierarchy (for Distant Skyline Ring beyond `±40m` boundary)**:
-  1. **Bank of China Tower** (tallest sharp peak, relative height `1.00`, ~`125m` scaled vista height): Angled faceted prism + crisp diagonal white X-frame LED + twin slender masts.
-  2. **Cheung Kong Center** (right of BOC, relative height `0.86`): Broad dark monolithic glass rectangle with dense white/warm-white pixel window grid and glowing white roofline trim.
-  3. **HSBC Main Building** (further right, relative height `0.62`): Iconic stepped external steel exoskeleton trusses illuminated in cool ice-blue/white with vivid **magenta-pink (`#FF2B7A`)** horizontal structural accent beams.
-  4. **Admiralty / Bank of America / Lippo Cluster** (left of BOC, relative heights `0.55–0.78`): Stacked geometric towers with vertical cyan/emerald/violet facade light columns and warm gold crown signage.
+### `refs/09_central_skyline_ref.jpeg` — Open Waterfront Straight & Skyscraper Silhouette Proportions
+- **Drivable Open Waterfront Expressway**:
+  - A **`~350m+` flat-out straightaway** running Eastward along the north waterfront edge (`Z ≈ -134m`, descending smoothly to `Y = 0.0m`) before curving through a fast wide NE sweep directly back to the Zone 1 tunnel entry gantry.
+  - **Left (North) Edge**: Strictly kept **100% open** above a low `1.1m` steel promenade railing (zero tall buildings on the north side) so drivers blast at `220+ km/h` with an unobstructed panorama of Victoria Harbour.
+  - **Right (South) Edge**: Sparse low waterfront park verge opening up to the Central skyline silhouettes (`Bank of China Tower`, `Cheung Kong Center`, `HSBC Main Building`, `Admiralty / Bank of America` cluster).
 
 ### `refs/10_harbour_skyline.webp` — Victoria Harbour Water Reflections & Twin Sky Lasers
-- **Harbour Water Plane (North Vista Beyond `Z < -42m`)**:
-  - Expansive dark Victoria Harbour water plane (`#040812` base) running a lightweight TSL animated ripple shader (driven by `uElapsed`) displaying **elongated vertical chromatic reflections** in cobalt blue (`#124CFF`), magenta (`#E8248A`), crimson (`#E82020`), emerald (`#12D88A`), and warm gold (`#FFB438`).
-- **Skyline Horizon Band**:
-  - **Central Plaza** spire silhouette (tiered vertical golden-amber ribs + triangular illuminated pinnacle) beside the curved gull-wing silhouette of **HKCEC** at the waterline, flanked by dense multi-colored harbourfront neon rooftops (electric blue, crimson, magenta, amber).
+- **Harbour Water Plane (North Vista Beyond `Z < -140m`)**:
+  - Expansive `720m × 210m` dark Victoria Harbour water plane (`#040812` base, `Y = -2.5m`) running a lightweight TSL animated ripple shader (driven by `uElapsed`) displaying **elongated vertical chromatic reflections** in cobalt blue (`#124CFF`), magenta (`#E8248A`), crimson (`#E82020`), emerald (`#12D88A`), and warm gold (`#FFB438`).
+- **Skyline Horizon Band (`Z ≈ -320m to -345m`)**:
+  - **Central Plaza** spire silhouette (`168m` tiered vertical golden-amber ribs + triangular illuminated pinnacle) beside the curved gull-wing silhouette of **HKCEC** (`62m` wide) at the waterline, flanked by **Cheung Kong**, **HSBC**, and Kowloon harbourfront neon rooftops (electric blue, crimson, magenta, amber).
 - **2 Skyward Laser Beams (`Symphony of Lights`)**:
   - Exactly **2 volumetric diagonal emerald-cyan sky laser beams** (`#38FFB8` → transparent) projecting upward at `~32°–42°` angles from rooftop emitters into the dark indigo night sky, gently sweeping deterministically via `evaluateAt(t)` and obeying VFX Iron Laws #2 (soft fade), #3 (NaN guard), and #6 (1 instanced draw call).
 

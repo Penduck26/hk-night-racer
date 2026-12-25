@@ -7,10 +7,12 @@ Usage (Windows PowerShell / CMD from repo root):
   blender --background --python scripts/blender_prep_assets.py
 
 Outputs:
-  1. assets/raw/track_clean.glb     - Modular 4-zone HK 80m x 80m circuit shell from data/layout.json
-                                      with 0.15m (0.02m bevel) curbs, tunnel dual LED troughs,
-                                      Connaught Rd teal arched footbridge, BOC X-frame tower,
-                                      Hysan mega-LED frame, HK neon corridor, and MikkTSpace tangents.
+  1. assets/raw/track_clean.glb     - Modular 4-zone HK 1.5 km (~450m x 280m, 13m wide) high-speed
+                                      corridor shell from data/layout.json with 0.15m (0.02m bevel)
+                                      curbs, <=20m roadside facade envelope, material-batched modular
+                                      bays/lamps/tunnel arch ribs (draw calls <= 165 safe), Connaught Rd
+                                      teal arched footbridge, BOC X-frame tower, Hysan giant blue LED,
+                                      CWB neon S-bend, Victoria Harbour open waterfront & MikkTSpace tangents.
   2. assets/raw/hero_car_clean.glb  - Normalized matte-red widebody Lamborghini Huracan (1 unit = 1m,
                                       tires flush on Z=0, <= 45k tris) split into 5 named nodes:
                                       chassis_body, wheel_fl, wheel_fr, wheel_rl, wheel_rr
@@ -269,14 +271,60 @@ def add_box_to_bmesh(
     return verts
 
 
+def add_frame_box(
+    bm: bmesh.types.BMesh,
+    origin: Vector,
+    right: Vector,
+    forward: Vector,
+    local_offset: Tuple[float, float, float],
+    size: Tuple[float, float, float],
+    bevel_width: float = 0.0,
+) -> List[bmesh.types.BMVert]:
+    """Create an oriented box in local road frame: X=right, Y=forward, Z=world-up."""
+    up = Vector((0.0, 0.0, 1.0))
+    fwd_h = Vector((forward.x, forward.y, 0.0))
+    if fwd_h.length < 1e-5:
+        fwd_h = Vector((0.0, 1.0, 0.0))
+    else:
+        fwd_h.normalize()
+    rgt_h = fwd_h.cross(up).normalized()
+    ox, oy, oz = local_offset
+    world_c = origin + rgt_h * ox + fwd_h * oy + up * oz
+    basis = Matrix((
+        (rgt_h.x, fwd_h.x, up.x, world_c.x),
+        (rgt_h.y, fwd_h.y, up.y, world_c.y),
+        (rgt_h.z, fwd_h.z, up.z, world_c.z),
+        (0.0,     0.0,     0.0,  1.0),
+    ))
+    sx, sy, sz = size
+    mat = basis @ Matrix.Diagonal((sx, sy, sz, 1.0))
+    ret = bmesh.ops.create_cube(bm, size=1.0, matrix=mat)
+    verts = ret["verts"]
+    if bevel_width > 0.0:
+        edges = list({e for v in verts for e in v.link_edges})
+        bmesh.ops.bevel(
+            bm,
+            geom=edges,
+            offset=bevel_width,
+            segments=1,
+            affect="EDGES",
+            clamp_overlap=True,
+        )
+    return verts
+
+
+def sample_spline_idx(pt_index: int, frac: float, samples_per_seg: int, total_samples: int) -> int:
+    return int(round((pt_index + frac) * samples_per_seg)) % total_samples
+
+
 # =============================================================================
-# PART A: Build Modular 4-Zone Hong Kong Circuit Shell (track_clean.glb)
+# PART A: Build Modular 1.5 km 4-Zone Hong Kong Corridor (track_clean.glb)
 # =============================================================================
 def build_track_clean(layout: dict) -> Path:
     clear_scene()
     rng = DeterministicRNG(20260852)
 
-    # Shared PBR Materials aligned to docs/REFERENCE_BIBLE.md
+    # Shared PBR Materials aligned to docs/REFERENCE_BIBLE.md (batched for <= 165 draw calls)
     mat_asphalt = make_pbr_material("mat_wet_asphalt", "#1A1C22", roughness=0.22, metallic=0.05)
     mat_curb = make_pbr_material("mat_curb_concrete", "#7A7B78", roughness=0.72)
     mat_tunnel_vault = make_pbr_material("mat_tunnel_dark_vault", "#151619", roughness=0.88)
@@ -291,8 +339,14 @@ def build_track_clean(layout: dict) -> Path:
     mat_hketoll = make_pbr_material(
         "mat_hketoll_amber", "#14161A", roughness=0.35, emission_hex="#FF9830", emission_strength=2.2
     )
+    mat_chevron = make_pbr_material(
+        "mat_tunnel_chevron_bw", "#ECEEE8", roughness=0.28, emission_hex="#F0F2EC", emission_strength=0.9
+    )
     mat_stonewall = make_pbr_material("mat_hk_granite_stonewall", "#766A54", roughness=0.84)
     mat_guardrail = make_pbr_material("mat_galv_steel_rail", "#A6ACB2", roughness=0.35, metallic=0.82)
+    mat_no_right_red = make_pbr_material(
+        "mat_hk_sign_red", "#D82028", roughness=0.30, emission_hex="#D82028", emission_strength=0.6
+    )
     mat_teal_arch = make_pbr_material("mat_connaught_teal_arch", "#3D8B86", roughness=0.46, metallic=0.38)
     mat_bridge_glass = make_pbr_material("mat_footbridge_glass", "#1D2C3A", roughness=0.14, metallic=0.15)
     mat_barrier_conc = make_pbr_material("mat_barrier_concrete", "#6E6E6A", roughness=0.76)
@@ -336,418 +390,555 @@ def build_track_clean(layout: dict) -> Path:
         make_pbr_material("mat_neon_white", "#FFF4DF", 0.2, 0.0, emission_hex="#FFF4DF", emission_strength=3.8),
     ]
 
-    # 1. Sample closed track centerline spline
+    # 1. Sample 1.5 km closed track centerline spline (high-resolution smooth curves)
     raw_pts = [t2b(p["x"], p["y"], p["z"]) for p in layout["track"]["centerline_points"]]
-    samples_per_seg = 7
+    samples_per_seg = 12
     pts = catmull_rom_closed(raw_pts, samples_per_seg=samples_per_seg)
     n = len(pts)
     tangents, rights, arc_len = compute_spline_frames(pts)
-    half_w = float(layout["track"]["half_width_m"])
-    curb_h = float(layout["track"]["curb"]["height_m"])
-    curb_w = float(layout["track"]["curb"]["width_m"])
-    curb_b = float(layout["track"]["curb"]["bevel_m"])
+    half_w = float(layout["track"]["half_width_m"])        # 6.5m -> 13.0m total road width
+    road_w = float(layout["track"]["road_width_m"])
+    curb_h = float(layout["track"]["curb"]["height_m"])    # 0.15m
+    curb_w = float(layout["track"]["curb"]["width_m"])     # 0.45m
+    curb_b = float(layout["track"]["curb"]["bevel_m"])     # 0.02m
+    max_facade_env = float(layout["circuit_bounds"]["corridor_facade_envelope_m"])  # 20.0m
 
-    # 2. Road ribbon mesh with clean metric UVs (u across road, v along length)
+    # 2. Road ribbon mesh with strict +Z upward normals & metric longitudinal UVs
     bm_road = bmesh.new()
     uv_lay = bm_road.loops.layers.uv.new("UVMap")
-    left_verts = []
-    right_verts = []
-    for i in range(n):
-        vl = bm_road.verts.new(pts[i] - rights[i] * half_w)
-        vr = bm_road.verts.new(pts[i] + rights[i] * half_w)
-        left_verts.append(vl)
-        right_verts.append(vr)
+    left_verts = [bm_road.verts.new(pts[i] - rights[i] * half_w) for i in range(n)]
+    right_verts = [bm_road.verts.new(pts[i] + rights[i] * half_w) for i in range(n)]
     total_len = arc_len[-1] + (pts[0] - pts[-1]).length
     for i in range(n):
         j = (i + 1) % n
-        v0 = arc_len[i] / 11.0
-        v1 = (total_len if j == 0 else arc_len[j]) / 11.0
+        v0 = arc_len[i] / road_w
+        v1 = (total_len if j == 0 else arc_len[j]) / road_w
         f = bm_road.faces.new((left_verts[i], right_verts[i], right_verts[j], left_verts[j]))
         f.normal_update()
         if f.normal.z < 0.0:
             f.normal_flip()
-        uvs = [(0.0, v0), (1.0, v0), (1.0, v1), (0.0, v1)]
-        for loop, uv in zip(f.loops, uvs):
+        for loop, uv in zip(f.loops, [(0.0, v0), (1.0, v0), (1.0, v1), (0.0, v1)]):
             loop[uv_lay].uv = uv
     finalize_mesh_obj(
         "track_road_asphalt", bm_road, mat_asphalt, smooth=True, preserve_uvs=True, recalc_normals=False
     )
 
-    # 3. Inner & Outer 0.15m high curbs with 0.02m beveled top shoulders
-    def build_curb_ring(name: str, sign: float) -> None:
-        # Cross-section profile in (lateral_from_road_edge, z_offset):
-        # 0.02m chamfered top corners -> 6 profile points along outer-facing cross section
-        profile = [
-            (0.0, 0.0),
-            (0.0, curb_h - curb_b),
-            (curb_b, curb_h),
-            (curb_w - curb_b, curb_h),
-            (curb_w, curb_h - curb_b),
-            (curb_w, 0.0),
-        ]
-        bm_c = bmesh.new()
+    # 3. Inner & Outer 0.15m high curbs with 0.02m beveled shoulders (batched into 1 curb mesh)
+    bm_curbs = bmesh.new()
+    curb_profile = [
+        (0.0, 0.0),
+        (0.0, curb_h - curb_b),
+        (curb_b, curb_h),
+        (curb_w - curb_b, curb_h),
+        (curb_w, curb_h - curb_b),
+        (curb_w, 0.0),
+    ]
+    for sign in (-1.0, 1.0):
         rings = []
         for i in range(n):
-            ring = []
             edge_base = pts[i] + rights[i] * (sign * half_w)
-            for lat, dz in profile:
-                pos = edge_base + rights[i] * (sign * lat) + Vector((0.0, 0.0, dz))
-                ring.append(bm_c.verts.new(pos))
-            rings.append(ring)
-        p_len = len(profile)
+            rings.append([
+                bm_curbs.verts.new(edge_base + rights[i] * (sign * lat) + Vector((0.0, 0.0, dz)))
+                for (lat, dz) in curb_profile
+            ])
+        p_len = len(curb_profile)
         for i in range(n):
             j = (i + 1) % n
             for k in range(p_len):
                 kn = (k + 1) % p_len
                 if sign > 0:
-                    bm_c.faces.new((rings[i][k], rings[i][kn], rings[j][kn], rings[j][k]))
+                    bm_curbs.faces.new((rings[i][k], rings[i][kn], rings[j][kn], rings[j][k]))
                 else:
-                    bm_c.faces.new((rings[i][kn], rings[i][k], rings[j][k], rings[j][kn]))
-        finalize_mesh_obj(name, bm_c, mat_curb, smooth=False, uv_scale=0.5)
+                    bm_curbs.faces.new((rings[i][kn], rings[i][k], rings[j][k], rings[j][kn]))
+    finalize_mesh_obj("track_curbs_beveled", bm_curbs, mat_curb, smooth=False, uv_scale=0.5)
 
-    build_curb_ring("track_curbs_outer", -1.0)
-    build_curb_ring("track_curbs_inner", 1.0)
-
-    # 4. Zone 1: Curved Tunnel Shell with Recessed Dual LED Troughs (p01 -> p05)
-    t_cfg = layout["zones"]["zone1_tunnel"]["tunnel_shell"]
-    idx_start = 1 * samples_per_seg
-    idx_end = 5 * samples_per_seg + 2
-    half_tun = float(t_cfg["clear_width_m"]) * 0.5
-    crown_h = float(t_cfg["crown_height_m"])
-    wall_h = 3.2
-    shell_thick = 0.65
-
-    bm_tun_vault = bmesh.new()
-    bm_tun_lower = bmesh.new()
-    bm_led_l = bmesh.new()
-    bm_led_r = bmesh.new()
-
-    def sweep_closed_profile(bm_target, profile_2d, i0, i1):
+    # Shared helper for sweeping closed solid profiles along spline index range [i0..i1]
+    def sweep_closed_profile(bm_target, profile_2d, i0: int, i1: int) -> None:
         rings = []
         for idx in range(i0, i1 + 1):
             ii = idx % n
-            ring = [
+            rings.append([
                 bm_target.verts.new(pts[ii] + rights[ii] * lx + Vector((0.0, 0.0, lz)))
                 for (lx, lz) in profile_2d
-            ]
-            rings.append(ring)
+            ])
         p_len = len(profile_2d)
         for s in range(len(rings) - 1):
             for k in range(p_len):
                 kn = (k + 1) % p_len
                 bm_target.faces.new((rings[s][k], rings[s][kn], rings[s + 1][kn], rings[s + 1][k]))
-        # Cap portal entrance & exit faces so manifold normal recalculation is 100% deterministic
         bm_target.faces.new(list(reversed(rings[0])))
         bm_target.faces.new(rings[-1])
 
-    # Solid 0.18m-thick lower cream ceramic walls (left & right)
-    wall_t = 0.18
-    lower_l_solid = [
-        (-half_tun, 0.0),
-        (-half_tun, wall_h),
-        (-half_tun - wall_t, wall_h),
-        (-half_tun - wall_t, 0.0),
-    ]
-    lower_r_solid = [
-        (half_tun, 0.0),
-        (half_tun + wall_t, 0.0),
-        (half_tun + wall_t, wall_h),
-        (half_tun, wall_h),
-    ]
-    sweep_closed_profile(bm_tun_lower, lower_l_solid, idx_start, idx_end)
-    sweep_closed_profile(bm_tun_lower, lower_r_solid, idx_start, idx_end)
+    # 4. Zone 1 (~392m): Tunnel Entry Gantry, Long Curved Bore with Dual LED Troughs, Arch Ribs & Chevrons
+    z1 = layout["zones"]["zone1_tunnel"]
+    t_cfg = z1["tunnel_shell"]
+    idx_tun_start = int(t_cfg["start_point_index"]) * samples_per_seg
+    idx_tun_end = int(round((int(t_cfg["end_point_index"]) + float(t_cfg["end_extra_fraction"])) * samples_per_seg))
+    half_tun = float(t_cfg["clear_width_m"]) * 0.5  # 7.2m
+    crown_h = float(t_cfg["crown_height_m"])         # 6.0m
+    wall_h = 3.2
+    shell_thick = 0.70
 
-    # Closed solid arched vault cross-section with recessed dual LED ceiling troughs
+    bm_tun_vault = bmesh.new()
+    bm_tun_lower = bmesh.new()
+    bm_tun_leds = bmesh.new()
+
+    wall_t = 0.22
+    sweep_closed_profile(
+        bm_tun_lower,
+        [(-half_tun, 0.0), (-half_tun, wall_h), (-half_tun - wall_t, wall_h), (-half_tun - wall_t, 0.0)],
+        idx_tun_start,
+        idx_tun_end,
+    )
+    sweep_closed_profile(
+        bm_tun_lower,
+        [(half_tun, 0.0), (half_tun + wall_t, 0.0), (half_tun + wall_t, wall_h), (half_tun, wall_h)],
+        idx_tun_start,
+        idx_tun_end,
+    )
+
+    led_ox_l, led_ox_r = [float(x) for x in t_cfg["dual_led_strip_offsets_x_m"]]
     vault_closed = [
         (-half_tun, wall_h),
-        (-half_tun + 1.0, crown_h - 0.9),
-        (-3.1, crown_h - 0.15),
-        (-2.95, crown_h + 0.12),  # left LED trough recess
-        (-2.65, crown_h + 0.12),
-        (-2.5, crown_h - 0.10),
+        (-half_tun + 1.1, crown_h - 0.9),
+        (led_ox_l - 0.35, crown_h - 0.15),
+        (led_ox_l - 0.18, crown_h + 0.14),
+        (led_ox_l + 0.18, crown_h + 0.14),
+        (led_ox_l + 0.35, crown_h - 0.10),
         (0.0, crown_h + 0.10),
-        (2.5, crown_h - 0.10),
-        (2.65, crown_h + 0.12),   # right LED trough recess
-        (2.95, crown_h + 0.12),
-        (3.1, crown_h - 0.15),
-        (half_tun - 1.0, crown_h - 0.9),
+        (led_ox_r - 0.35, crown_h - 0.10),
+        (led_ox_r - 0.18, crown_h + 0.14),
+        (led_ox_r + 0.18, crown_h + 0.14),
+        (led_ox_r + 0.35, crown_h - 0.15),
+        (half_tun - 1.1, crown_h - 0.9),
         (half_tun, wall_h),
         (half_tun + shell_thick, wall_h),
         (half_tun - 0.5, crown_h + shell_thick),
         (-half_tun + 0.5, crown_h + shell_thick),
         (-half_tun - shell_thick, wall_h),
     ]
-    sweep_closed_profile(bm_tun_vault, vault_closed, idx_start, idx_end)
+    sweep_closed_profile(bm_tun_vault, vault_closed, idx_tun_start, idx_tun_end)
 
-    # Dual continuous ceiling LED strip tubes inside the recessed troughs (closed rectangular tubes)
-    led_h = float(t_cfg["dual_led_strip_height_m"]) + 0.35
-    for bm_led, ox in ((bm_led_l, -2.8), (bm_led_r, 2.8)):
-        strip_prof = [(ox - 0.12, led_h), (ox + 0.12, led_h), (ox + 0.12, led_h + 0.08), (ox - 0.12, led_h + 0.08)]
-        sweep_closed_profile(bm_led, strip_prof, idx_start, idx_end)
+    # Modular repeating structural arch ribs inside tunnel vault (every ~16m, batched in vault mesh)
+    rib_spacing = float(t_cfg["arch_rib_spacing_m"])
+    next_rib_arc = arc_len[idx_tun_start] + rib_spacing * 0.5
+    for idx in range(idx_tun_start + 1, idx_tun_end):
+        if arc_len[idx] >= next_rib_arc:
+            add_frame_box(bm_tun_vault, pts[idx], rights[idx], tangents[idx], (0.0, 0.0, crown_h - 0.08), (half_tun * 1.85, 0.38, 0.24))
+            add_frame_box(bm_tun_vault, pts[idx], rights[idx], tangents[idx], (-half_tun + 0.12, 0.0, wall_h + 1.1), (0.24, 0.38, 2.4))
+            add_frame_box(bm_tun_vault, pts[idx], rights[idx], tangents[idx], (half_tun - 0.12, 0.0, wall_h + 1.1), (0.24, 0.38, 2.4))
+            next_rib_arc += rib_spacing
 
-    finalize_mesh_obj("zone1_tunnel_vault", bm_tun_vault, mat_tunnel_vault, smooth=False, uv_scale=0.2)
+    # Dual continuous ceiling LED strip tubes (batched into 1 emissive mesh)
+    led_h = float(t_cfg["dual_led_strip_height_m"]) + 0.42
+    for ox in (led_ox_l, led_ox_r):
+        strip_prof = [(ox - 0.14, led_h), (ox + 0.14, led_h), (ox + 0.14, led_h + 0.09), (ox - 0.14, led_h + 0.09)]
+        sweep_closed_profile(bm_tun_leds, strip_prof, idx_tun_start, idx_tun_end)
+
+    finalize_mesh_obj("zone1_tunnel_vault_and_ribs", bm_tun_vault, mat_tunnel_vault, smooth=False, uv_scale=0.18)
     finalize_mesh_obj("zone1_tunnel_ceramic_walls", bm_tun_lower, mat_tunnel_tile, smooth=False, uv_scale=0.35)
-    finalize_mesh_obj("zone1_tunnel_led_left", bm_led_l, mat_tunnel_led, smooth=False, uv_scale=0.5)
-    finalize_mesh_obj("zone1_tunnel_led_right", bm_led_r, mat_tunnel_led, smooth=False, uv_scale=0.5)
+    finalize_mesh_obj("zone1_tunnel_dual_leds", bm_tun_leds, mat_tunnel_led, smooth=False, uv_scale=0.5)
 
-    # Zone 1 Approach Gantry (HKeToll + All Districts / Central Blue Sign)
-    ag = layout["zones"]["zone1_tunnel"]["approach_gantry"]
-    ag_pos = t2b(*ag["position"])
-    bm_ag = bmesh.new()
+    # Zone 1 Approach Gantry (HKeToll + All Districts / Central Blue Sign) & Split 3-Panel Gantry
+    ag = z1["approach_gantry"]
+    ag_idx = sample_spline_idx(int(ag["spline_point_index"]), float(ag["t_fraction"]), samples_per_seg, n)
+    bm_gantries = bmesh.new()
+    bm_blue_signs = bmesh.new()
+    bm_hketoll = bmesh.new()
+
     span = float(ag["span_m"])
     clr = float(ag["clearance_m"])
-    add_box_to_bmesh(bm_ag, ag_pos + Vector((-span * 0.5, 0.0, clr * 0.5)), (0.65, 0.65, clr))
-    add_box_to_bmesh(bm_ag, ag_pos + Vector((span * 0.5, 0.0, clr * 0.5)), (0.65, 0.65, clr))
-    add_box_to_bmesh(bm_ag, ag_pos + Vector((0.0, 0.0, clr + 0.35)), (span + 0.8, 0.85, 0.70))
-    finalize_mesh_obj("zone1_approach_gantry_frame", bm_ag, mat_gantry_steel)
+    add_frame_box(bm_gantries, pts[ag_idx], rights[ag_idx], tangents[ag_idx], (-span * 0.5, 0.0, clr * 0.5), (0.70, 0.70, clr))
+    add_frame_box(bm_gantries, pts[ag_idx], rights[ag_idx], tangents[ag_idx], (span * 0.5, 0.0, clr * 0.5), (0.70, 0.70, clr))
+    add_frame_box(bm_gantries, pts[ag_idx], rights[ag_idx], tangents[ag_idx], (0.0, 0.0, clr + 0.38), (span + 0.9, 0.90, 0.76))
+    add_frame_box(bm_blue_signs, pts[ag_idx], rights[ag_idx], tangents[ag_idx], (0.0, -0.50, clr + 1.65), (12.8, 0.16, 2.20))
+    add_frame_box(bm_hketoll, pts[ag_idx], rights[ag_idx], tangents[ag_idx], (-0.2, -0.50, clr + 3.65), (5.4, 0.24, 1.65))
 
-    bm_ag_blue = bmesh.new()
-    add_box_to_bmesh(bm_ag_blue, ag_pos + Vector((0.0, -0.46, clr + 1.55)), (11.2, 0.14, 2.05))
-    finalize_mesh_obj("zone1_approach_sign_blue", bm_ag_blue, mat_sign_blue)
+    # Open-cut approach retaining walls flanking Zone 1 entry (within <= 20m envelope)
+    idx_app_s = 0
+    idx_app_e = idx_tun_start
+    for sign_s in (-1.0, 1.0):
+        lat_in = sign_s * (half_tun + 0.2)
+        lat_out = sign_s * (half_tun + 2.2)
+        prof = (
+            [(lat_in, 0.0), (lat_in, 4.8), (lat_out, 4.8), (lat_out, 0.0)]
+            if sign_s < 0
+            else [(lat_in, 0.0), (lat_out, 0.0), (lat_out, 4.8), (lat_in, 4.8)]
+        )
+        sweep_closed_profile(bm_gantries, prof, idx_app_s, idx_app_e)
 
-    bm_ag_toll = bmesh.new()
-    add_box_to_bmesh(bm_ag_toll, ag_pos + Vector((-0.2, -0.46, clr + 3.45)), (4.8, 0.22, 1.55))
-    finalize_mesh_obj("zone1_approach_hketoll_board", bm_ag_toll, mat_hketoll)
+    sg = z1["split_gantry"]
+    sg_idx = sample_spline_idx(int(sg["spline_point_index"]), float(sg["t_fraction"]), samples_per_seg, n)
+    add_frame_box(bm_blue_signs, pts[sg_idx], rights[sg_idx], tangents[sg_idx], (0.0, 0.0, float(sg["clearance_m"])), (11.6, 0.18, 1.55))
 
-    # Zone 1 Split Tunnel 3-Panel Overhead Gantry
-    sg = layout["zones"]["zone1_tunnel"]["split_gantry"]
-    sg_pos = t2b(*sg["position"])
-    bm_sg = bmesh.new()
-    add_box_to_bmesh(bm_sg, sg_pos + Vector((0.0, 0.0, float(sg["clearance_m"]))), (9.6, 0.18, 1.45), rot_z=float(sg["yaw_rad"]))
-    finalize_mesh_obj("zone1_split_sign_blue", bm_sg, mat_sign_blue)
+    finalize_mesh_obj("zone1_gantries_and_portal_walls", bm_gantries, mat_gantry_steel, uv_scale=0.2)
+    finalize_mesh_obj("zone1_highway_blue_signs", bm_blue_signs, mat_sign_blue, uv_scale=0.5)
+    finalize_mesh_obj("zone1_hketoll_board", bm_hketoll, mat_hketoll, uv_scale=0.5)
 
-    # 5. Zone 2: Central Historic Granite Stonewall + Guardrail + Connaught Rd Footbridge + Landmarks
+    # Zone 1 Left-Wall Reflective Chevron Clusters (snapped <= 0.01m inside left tunnel wall)
+    chev = z1["left_wall_chevrons"]
+    ch_s = int(chev["start_point_index"]) * samples_per_seg
+    ch_e = int(chev["end_point_index"]) * samples_per_seg
+    ch_cnt = int(chev["cluster_count"])
+    bm_chev = bmesh.new()
+    for c_i in range(ch_cnt):
+        frac = (c_i + 0.5) / float(ch_cnt)
+        ii = int(round(ch_s + frac * (ch_e - ch_s))) % n
+        # 0.008m inward from left ceramic wall surface (-half_tun) -> guaranteed <= 0.01m snap
+        add_frame_box(
+            bm_chev,
+            pts[ii],
+            rights[ii],
+            tangents[ii],
+            (-half_tun + 0.008, 0.0, float(chev["height_m"])),
+            (0.016, 2.4, 0.95),
+        )
+    finalize_mesh_obj("zone1_left_wall_chevrons", bm_chev, mat_chevron, uv_scale=0.5)
+
+    # 5. Zone 2 (~356m): Curved Uphill Granite Stonewall + Guardrail + Connaught Rd Footbridge + Landmarks
     z2 = layout["zones"]["zone2_central"]
     sw = z2["granite_stonewall"]
-    sw_s = t2b(*sw["start"])
-    sw_e = t2b(*sw["end"])
-    sw_mid = (sw_s + sw_e) * 0.5
-    sw_len = (sw_e - sw_s).length
+    sw_s = int(sw["start_point_index"]) * samples_per_seg
+    sw_e = int(sw["end_point_index"]) * samples_per_seg
+    sw_lat = float(sw["lateral_offset_m"])
     sw_h = float(sw["height_m"])
+    sw_t = float(sw["thickness_m"])
+
     bm_sw = bmesh.new()
-    # Sloped stone retaining wall following uphill climb
-    segs = 8
-    prev_ring = None
-    for k in range(segs + 1):
-        f = k / float(segs)
-        base = sw_s.lerp(sw_e, f)
-        thick = float(sw["thickness_m"])
-        ring = [
-            bm_sw.verts.new(base + Vector((0.0, 0.0, -0.25))),
-            bm_sw.verts.new(base + Vector((0.0, 0.0, sw_h))),
-            bm_sw.verts.new(base + Vector((0.0, thick, sw_h))),
-            bm_sw.verts.new(base + Vector((0.0, thick, -0.25))),
-        ]
-        if prev_ring is not None:
-            for m in range(4):
-                mn = (m + 1) % 4
-                bm_sw.faces.new((prev_ring[m], prev_ring[mn], ring[mn], ring[m]))
-        prev_ring = ring
-    finalize_mesh_obj("zone2_granite_stonewall", bm_sw, mat_stonewall, uv_scale=0.35)
+    sweep_closed_profile(
+        bm_sw,
+        [(-sw_lat, -0.35), (-sw_lat, sw_h), (-sw_lat - sw_t, sw_h), (-sw_lat - sw_t, -0.35)],
+        sw_s,
+        sw_e,
+    )
+    finalize_mesh_obj("zone2_granite_stonewall", bm_sw, mat_stonewall, uv_scale=0.32)
 
-    # Galvanized steel pedestrian guardrail in front of granite wall
-    bm_rail = bmesh.new()
-    for k in range(segs):
-        f0 = k / float(segs)
-        f1 = (k + 1) / float(segs)
-        p0 = sw_s.lerp(sw_e, f0) + Vector((0.0, -0.55, 0.0))
-        p1 = sw_s.lerp(sw_e, f1) + Vector((0.0, -0.55, 0.0))
-        add_box_to_bmesh(bm_rail, p0 + Vector((0.0, 0.0, 0.52)), (0.05, 0.05, 1.05))
-        mid = (p0 + p1) * 0.5
-        seg_l = (p1 - p0).length
-        add_box_to_bmesh(bm_rail, mid + Vector((0.0, 0.0, 1.02)), (seg_l, 0.05, 0.05))
-        add_box_to_bmesh(bm_rail, mid + Vector((0.0, 0.0, 0.55)), (seg_l, 0.04, 0.04))
-    finalize_mesh_obj("zone2_pedestrian_guardrail", bm_rail, mat_guardrail)
+    # Batched Galvanized Steel Guardrails (Zone 2 stonewall + Zone 4 open waterfront north promenade)
+    bm_rails = bmesh.new()
+    rail_lat = half_w + 0.72
+    for idx in range(sw_s, sw_e, 2):
+        ii = idx % n
+        add_frame_box(bm_rails, pts[ii], rights[ii], tangents[ii], (-rail_lat, 0.0, 0.52), (0.06, 0.06, 1.05))
+    sweep_closed_profile(
+        bm_rails,
+        [(-rail_lat - 0.03, 0.98), (-rail_lat - 0.03, 1.05), (-rail_lat + 0.03, 1.05), (-rail_lat + 0.03, 0.98)],
+        sw_s,
+        sw_e,
+    )
+    # No Right Turn circular sign post & red-ringed disc beside granite wall
+    nrt_idx = sample_spline_idx(int(sw["no_right_turn_sign_spline_index"]), float(sw["no_right_turn_sign_t"]), samples_per_seg, n)
+    add_frame_box(bm_rails, pts[nrt_idx], rights[nrt_idx], tangents[nrt_idx], (-rail_lat - 0.18, 0.0, 1.25), (0.08, 0.08, 2.50))
+    bm_nrt = bmesh.new()
+    add_frame_box(bm_nrt, pts[nrt_idx], rights[nrt_idx], tangents[nrt_idx], (-rail_lat - 0.18, -0.06, 2.45), (0.64, 0.05, 0.64))
+    finalize_mesh_obj("zone2_no_right_turn_sign", bm_nrt, mat_no_right_red, uv_scale=1.0)
 
-    # Connaught Road Curved Teal Arched Pedestrian Footbridge
+    # Zone 4 Open Waterfront Promenade Low Steel Railing (Left/North edge kept 100% open to Harbour!)
+    z4 = layout["zones"]["zone4_harbour_waterfront"]
+    pr = z4["promenade_railing"]
+    pr_s = int(pr["start_point_index"]) * samples_per_seg
+    pr_e = int(pr["end_point_index"]) * samples_per_seg
+    pr_lat = float(pr["lateral_offset_m"])
+    pr_h = float(pr["height_m"])
+    for idx in range(pr_s, pr_e, 2):
+        ii = idx % n
+        add_frame_box(bm_rails, pts[ii], rights[ii], tangents[ii], (-pr_lat, 0.0, pr_h * 0.5), (0.07, 0.07, pr_h))
+    sweep_closed_profile(
+        bm_rails,
+        [(-pr_lat - 0.04, pr_h - 0.07), (-pr_lat - 0.04, pr_h), (-pr_lat + 0.04, pr_h), (-pr_lat + 0.04, pr_h - 0.07)],
+        pr_s,
+        pr_e,
+    )
+    finalize_mesh_obj("corridor_galv_guardrails", bm_rails, mat_guardrail, uv_scale=0.5)
+
+    # Connaught Road Central Curved Teal Arched Pedestrian Footbridge (spline-aligned)
     fb = z2["connaught_footbridge"]
-    fb_c = t2b(*fb["center"])
-    fb_span = float(fb["span_z_m"])  # spans across track Y in Blender
-    fb_w = float(fb["deck_width_x_m"])
+    fb_idx = sample_spline_idx(int(fb["spline_point_index"]), float(fb["t_fraction"]), samples_per_seg, n)
+    fb_o, fb_r, fb_f = pts[fb_idx], rights[fb_idx], tangents[fb_idx]
+    fb_span = float(fb["span_m"])
+    fb_w = float(fb["deck_width_m"])
     fb_clr = float(fb["clearance_m"])
     fb_rise = float(fb["arch_rise_m"])
 
     bm_arch = bmesh.new()
     bm_deck = bmesh.new()
-    # Bridge deck & glass side walls
-    add_box_to_bmesh(bm_deck, fb_c + Vector((0.0, 0.0, fb_clr + 0.25)), (fb_w, fb_span, 0.50), bevel_width=0.04)
-    add_box_to_bmesh(bm_deck, fb_c + Vector((-fb_w * 0.46, 0.0, fb_clr + 1.45)), (0.14, fb_span, 1.90))
-    add_box_to_bmesh(bm_deck, fb_c + Vector((fb_w * 0.46, 0.0, fb_clr + 1.45)), (0.14, fb_span, 1.90))
-    # Support piers on either side of carriageway
-    add_box_to_bmesh(bm_arch, fb_c + Vector((0.0, -fb_span * 0.47, fb_clr * 0.5)), (1.1, 0.9, fb_clr))
-    add_box_to_bmesh(bm_arch, fb_c + Vector((0.0, fb_span * 0.47, fb_clr * 0.5)), (1.1, 0.9, fb_clr))
-    # Iconic twin parabolic teal steel arches spanning over deck
-    arch_segs = 14
-    for side_x in (-fb_w * 0.52, fb_w * 0.52):
+    add_frame_box(bm_deck, fb_o, fb_r, fb_f, (0.0, 0.0, fb_clr + 0.28), (fb_span, fb_w, 0.55), bevel_width=0.04)
+    add_frame_box(bm_deck, fb_o, fb_r, fb_f, (0.0, -fb_w * 0.46, fb_clr + 1.50), (fb_span, 0.16, 1.95))
+    add_frame_box(bm_deck, fb_o, fb_r, fb_f, (0.0, fb_w * 0.46, fb_clr + 1.50), (fb_span, 0.16, 1.95))
+    add_frame_box(bm_arch, fb_o, fb_r, fb_f, (-fb_span * 0.47, 0.0, fb_clr * 0.5), (1.15, 1.25, fb_clr))
+    add_frame_box(bm_arch, fb_o, fb_r, fb_f, (fb_span * 0.47, 0.0, fb_clr * 0.5), (1.15, 1.25, fb_clr))
+    arch_segs = 16
+    up_v = Vector((0.0, 0.0, 1.0))
+    fwd_h = Vector((fb_f.x, fb_f.y, 0.0)).normalized()
+    rgt_h = fwd_h.cross(up_v).normalized()
+    for side_y in (-fb_w * 0.52, fb_w * 0.52):
         for k in range(arch_segs):
             u0 = -1.0 + 2.0 * (k / float(arch_segs))
             u1 = -1.0 + 2.0 * ((k + 1) / float(arch_segs))
-            y0 = u0 * (fb_span * 0.5)
-            y1 = u1 * (fb_span * 0.5)
-            z0 = fb_clr + 0.4 + fb_rise * (1.0 - u0 * u0)
-            z1 = fb_clr + 0.4 + fb_rise * (1.0 - u1 * u1)
-            p0 = fb_c + Vector((side_x, y0, z0))
-            p1 = fb_c + Vector((side_x, y1, z1))
+            x0, x1 = u0 * (fb_span * 0.5), u1 * (fb_span * 0.5)
+            z0 = fb_clr + 0.45 + fb_rise * (1.0 - u0 * u0)
+            z1 = fb_clr + 0.45 + fb_rise * (1.0 - u1 * u1)
+            p0 = fb_o + rgt_h * x0 + fwd_h * side_y + up_v * z0
+            p1 = fb_o + rgt_h * x1 + fwd_h * side_y + up_v * z1
             mid = (p0 + p1) * 0.5
-            d = p1 - p0
-            seg_len = d.length
-            pitch = math.atan2(d.z, d.y)
-            mat_seg = (
-                Matrix.Translation(mid)
-                @ Matrix.Rotation(pitch, 4, "X")
-                @ Matrix.Diagonal((0.36, seg_len + 0.08, 0.42, 1.0))
-            )
-            bmesh.ops.create_cube(bm_arch, size=1.0, matrix=mat_seg)
-    finalize_mesh_obj("zone2_connaught_footbridge_teal_arch", bm_arch, mat_teal_arch)
-    finalize_mesh_obj("zone2_connaught_footbridge_deck", bm_deck, mat_bridge_glass)
+            seg_v = p1 - p0
+            seg_l = seg_v.length
+            x_axis = seg_v.normalized()
+            z_axis = x_axis.cross(fwd_h).normalized()
+            basis = Matrix((
+                (x_axis.x, fwd_h.x, z_axis.x, mid.x),
+                (x_axis.y, fwd_h.y, z_axis.y, mid.y),
+                (x_axis.z, fwd_h.z, z_axis.z, mid.z),
+                (0.0,      0.0,     0.0,      1.0),
+            ))
+            bmesh.ops.create_cube(bm_arch, size=1.0, matrix=basis @ Matrix.Diagonal((seg_l + 0.08, 0.38, 0.46, 1.0)))
+    finalize_mesh_obj("zone2_connaught_footbridge_teal_arch", bm_arch, mat_teal_arch, uv_scale=0.3)
+    finalize_mesh_obj("zone2_connaught_footbridge_deck", bm_deck, mat_bridge_glass, uv_scale=0.3)
 
-    # Zone 2 Concrete Wall-Lamp Barriers
+    # Zone 2 Concrete Wall-Lamp Barriers flanking Connaught Rd straight
     wb = z2["wall_lamp_barriers"]
-    bm_wb = bmesh.new()
-    bm_wl = bmesh.new()
-    bx_mid = (wb["start_x"] + wb["end_x"]) * 0.5
-    bx_len = wb["end_x"] - wb["start_x"]
+    wb_s = int(wb["start_point_index"]) * samples_per_seg
+    wb_e = int(wb["end_point_index"]) * samples_per_seg
     bh = float(wb["height_m"])
-    for side_z, lamp_dy in ((wb["left_z"], -0.34), (wb["right_z"], 0.34)):
-        c = t2b(bx_mid, 1.38, side_z)
-        add_box_to_bmesh(bm_wb, c + Vector((0.0, 0.0, bh * 0.5)), (bx_len, 0.62, bh), bevel_width=0.04)
-        x_cur = wb["start_x"] + 2.0
-        while x_cur <= wb["end_x"] - 1.0:
-            lp = t2b(x_cur, 1.38 + 0.55, side_z) + Vector((0.0, lamp_dy, 0.0))
-            add_box_to_bmesh(bm_wl, lp, (0.45, 0.08, 0.22))
-            x_cur += float(wb["lamp_spacing_m"])
-    finalize_mesh_obj("zone2_wall_lamp_barriers", bm_wb, mat_barrier_conc)
-    finalize_mesh_obj("zone2_barrier_warm_lamps", bm_wl, mat_warm_lamp)
+    bm_wb = bmesh.new()
+    bm_warm_lamps = bmesh.new()
+    b_lat = half_w + curb_w + 0.32
+    sweep_closed_profile(
+        bm_wb,
+        [(-b_lat, 0.0), (-b_lat, bh), (-b_lat - 0.65, bh), (-b_lat - 0.65, 0.0)],
+        wb_s,
+        wb_e,
+    )
+    sweep_closed_profile(
+        bm_wb,
+        [(b_lat, 0.0), (b_lat + 0.65, 0.0), (b_lat + 0.65, bh), (b_lat, bh)],
+        wb_s,
+        wb_e,
+    )
+    lamp_sp = float(wb["lamp_spacing_m"])
+    next_wl = arc_len[wb_s] + 3.0
+    for idx in range(wb_s, wb_e):
+        if arc_len[idx] >= next_wl:
+            add_frame_box(bm_warm_lamps, pts[idx], rights[idx], tangents[idx], (-b_lat + 0.04, 0.0, 0.62), (0.08, 0.55, 0.24))
+            add_frame_box(bm_warm_lamps, pts[idx], rights[idx], tangents[idx], (b_lat - 0.04, 0.0, 0.62), (0.08, 0.55, 0.24))
+            next_wl += lamp_sp
+    finalize_mesh_obj("zone2_wall_lamp_barriers", bm_wb, mat_barrier_conc, uv_scale=0.3)
 
-    # Zone 2 Iconic Central Landmarks (Bank of China X-Frame, Bank of America Red/Blue, Exchange Cyan/Magenta)
+    # Zone 2 Iconic Central Skyscraper Landmarks (BOC X-Frame, BOA Red/Blue, Exchange Cyan/Magenta)
+    bm_glass_batch = bmesh.new()
+    bm_boc_led = bmesh.new()
+    bm_boa_body = bmesh.new()
+    bm_boa_red = bmesh.new()
+    bm_cyan_trim = bmesh.new()
+    bm_magenta_trim = bmesh.new()
+
     for lm in z2["landmarks"]:
         pos = t2b(*lm["position"])
-        w, d = lm["footprint_m"]
+        w, d = float(lm["footprint_m"][0]), float(lm["footprint_m"][1])
         h = float(lm["height_m"])
-        bm_b = bmesh.new()
-        bm_e = bmesh.new()
         if lm["id"] == "boc_tower":
-            # Stepped 4-quadrant BOC silhouette + signature diagonal X-frame white LED ribs
-            add_box_to_bmesh(bm_b, pos + Vector((0.0, 0.0, h * 0.5)), (w, d, h))
-            add_box_to_bmesh(bm_b, pos + Vector((-w * 0.22, -d * 0.22, h + 4.5)), (0.22, 0.22, 9.0))
-            add_box_to_bmesh(bm_b, pos + Vector((w * 0.22, d * 0.22, h + 4.5)), (0.22, 0.22, 9.0))
-            # X-braced diagonal white LED ribs on all 4 vertical faces across 4 tiers
-            tiers = 4
+            add_box_to_bmesh(bm_glass_batch, pos + Vector((0.0, 0.0, h * 0.5)), (w, d, h))
+            add_box_to_bmesh(bm_glass_batch, pos + Vector((-w * 0.22, -d * 0.22, h + 11.0)), (0.45, 0.45, 22.0))
+            add_box_to_bmesh(bm_glass_batch, pos + Vector((w * 0.22, d * 0.22, h + 11.0)), (0.45, 0.45, 22.0))
+            tiers = 5
             tier_h = h / tiers
             for t in range(tiers):
                 zc = (t + 0.5) * tier_h
-                # Horizontal tier band
-                add_box_to_bmesh(bm_e, pos + Vector((0.0, 0.0, t * tier_h + 0.2)), (w + 0.18, d + 0.18, 0.22))
+                add_box_to_bmesh(bm_boc_led, pos + Vector((0.0, 0.0, t * tier_h + 0.3)), (w + 0.30, d + 0.30, 0.36))
                 diag_len = math.hypot(w, tier_h)
                 ang = math.atan2(tier_h, w)
-                for face_y in (-d * 0.5 - 0.08, d * 0.5 + 0.08):
+                for face_y in (-d * 0.5 - 0.14, d * 0.5 + 0.14):
                     for sgn in (-1.0, 1.0):
                         m = (
                             Matrix.Translation(pos + Vector((0.0, face_y, zc)))
                             @ Matrix.Rotation(sgn * ang, 4, "Y")
-                            @ Matrix.Diagonal((diag_len, 0.16, 0.20, 1.0))
+                            @ Matrix.Diagonal((diag_len, 0.28, 0.34, 1.0))
                         )
-                        bmesh.ops.create_cube(bm_e, size=1.0, matrix=m)
-                for face_x in (-w * 0.5 - 0.08, w * 0.5 + 0.08):
+                        bmesh.ops.create_cube(bm_boc_led, size=1.0, matrix=m)
+                for face_x in (-w * 0.5 - 0.14, w * 0.5 + 0.14):
                     for sgn in (-1.0, 1.0):
                         m = (
                             Matrix.Translation(pos + Vector((face_x, 0.0, zc)))
                             @ Matrix.Rotation(sgn * ang, 4, "X")
-                            @ Matrix.Diagonal((0.16, diag_len, 0.20, 1.0))
+                            @ Matrix.Diagonal((0.28, diag_len, 0.34, 1.0))
                         )
-                        bmesh.ops.create_cube(bm_e, size=1.0, matrix=m)
-            finalize_mesh_obj("zone2_boc_tower_body", bm_b, mat_glass_tower)
-            finalize_mesh_obj("zone2_boc_tower_x_frame_led", bm_e, mat_boc_led)
+                        bmesh.ops.create_cube(bm_boc_led, size=1.0, matrix=m)
         elif lm["id"] == "boa_tower":
-            add_box_to_bmesh(bm_b, pos + Vector((0.0, 0.0, h * 0.5)), (w, d, h))
+            add_box_to_bmesh(bm_boa_body, pos + Vector((0.0, 0.0, h * 0.5)), (w, d, h))
             for col in range(-2, 3):
-                for row in range(3):
-                    lx = col * 1.4
-                    lz = 10.0 + row * 8.5 + (col % 2) * 2.5
-                    add_box_to_bmesh(bm_e, pos + Vector((lx, d * 0.5 + 0.08, lz)), (0.35, 0.12, 4.2))
-            finalize_mesh_obj("zone2_boa_tower_body", bm_b, mat_boa_body)
-            finalize_mesh_obj("zone2_boa_red_strips", bm_e, mat_boa_red)
+                for row in range(4):
+                    lx = col * 2.8
+                    lz = 14.0 + row * 18.0 + (col % 2) * 5.0
+                    add_box_to_bmesh(bm_boa_red, pos + Vector((lx, d * 0.5 + 0.14, lz)), (0.65, 0.22, 8.5))
+                    add_box_to_bmesh(bm_boa_red, pos + Vector((lx, -d * 0.5 - 0.14, lz)), (0.65, 0.22, 8.5))
         else:
-            add_box_to_bmesh(bm_b, pos + Vector((0.0, 0.0, h * 0.5)), (w, d, h))
-            bm_m = bmesh.new()
-            add_box_to_bmesh(bm_e, pos + Vector((-w * 0.5 - 0.08, d * 0.5, h * 0.5)), (0.24, 0.24, h))
-            add_box_to_bmesh(bm_e, pos + Vector((w * 0.5 + 0.08, d * 0.5, h * 0.5)), (0.24, 0.24, h))
-            add_box_to_bmesh(bm_m, pos + Vector((w * 0.5 + 0.08, -d * 0.5, h * 0.5)), (0.24, 0.24, h))
-            finalize_mesh_obj("zone2_exchange_tower_body", bm_b, mat_glass_tower)
-            finalize_mesh_obj("zone2_exchange_cyan_trim", bm_e, mat_cyan_led)
-            finalize_mesh_obj("zone2_exchange_magenta_trim", bm_m, mat_magenta_led)
+            add_box_to_bmesh(bm_glass_batch, pos + Vector((0.0, 0.0, h * 0.5)), (w, d, h))
+            add_box_to_bmesh(bm_cyan_trim, pos + Vector((-w * 0.5 - 0.14, d * 0.5, h * 0.5)), (0.38, 0.38, h))
+            add_box_to_bmesh(bm_cyan_trim, pos + Vector((w * 0.5 + 0.14, d * 0.5, h * 0.5)), (0.38, 0.38, h))
+            add_box_to_bmesh(bm_magenta_trim, pos + Vector((w * 0.5 + 0.14, -d * 0.5, h * 0.5)), (0.38, 0.38, h))
+            add_box_to_bmesh(bm_magenta_trim, pos + Vector((-w * 0.5 - 0.14, -d * 0.5, h * 0.5)), (0.38, 0.38, h))
 
-    # 6. Zone 3: Causeway Bay Hysan Giant Blue LED + Dense Double-Decker HK Neon Corridor + Zebra Crossing
+    # 6. Modular Roadside Corridor Facades (strictly within <= 20m of road edges, batched for low draw calls!)
+    bm_cwb_batch = bmesh.new()
+    bay_spacing = float(layout["instancing_architecture"]["modular_pools"]["corridor_facade_bays"]["bay_width_m"])
+    # Zone 2 Boulevard Canyon (p07 -> p10): glass office bays on both sides within <= 20m envelope
+    z2_fac_s = 7 * samples_per_seg
+    z2_fac_e = 11 * samples_per_seg
+    next_bay = arc_len[z2_fac_s] + 8.0
+    for idx in range(z2_fac_s, z2_fac_e):
+        if arc_len[idx] >= next_bay:
+            for side_s in (-1.0, 1.0):
+                b_depth = rng.uniform(7.0, 10.5)
+                b_lat = half_w + curb_w + 2.6 + b_depth * 0.5
+                if b_lat + b_depth * 0.5 - half_w <= max_facade_env:
+                    b_h = rng.uniform(28.0, 62.0)
+                    add_frame_box(
+                        bm_glass_batch,
+                        pts[idx],
+                        rights[idx],
+                        tangents[idx],
+                        (side_s * b_lat, 0.0, b_h * 0.5),
+                        (b_depth, bay_spacing * 0.88, b_h),
+                    )
+                    if rng.next_float() > 0.45:
+                        trim_bm = bm_cyan_trim if rng.next_float() > 0.4 else bm_magenta_trim
+                        add_frame_box(
+                            trim_bm,
+                            pts[idx],
+                            rights[idx],
+                            tangents[idx],
+                            (side_s * (b_lat - b_depth * 0.5 - 0.08), bay_spacing * 0.42, b_h * 0.5),
+                            (0.22, 0.22, b_h),
+                        )
+            next_bay += bay_spacing
+
+    # Zone 3 (~348m): Causeway Bay Hysan Giant Blue LED Mega-Screen + Dense HK Neon S-Bend + Yellow Zebra Crossing
     z3 = layout["zones"]["zone3_causeway_bay"]
     hy = z3["hysan_mega_led"]
-    hy_pos = t2b(*hy["building_center"])
-    hy_fw, hy_fd = hy["footprint_m"]
+    hy_idx = sample_spline_idx(int(hy["spline_point_index"]), float(hy["t_fraction"]), samples_per_seg, n)
+    hy_lat = float(hy["lateral_offset_m"])
+    hy_bw, hy_bd = float(hy["building_footprint_m"][0]), float(hy["building_footprint_m"][1])
     hy_h = float(hy["building_height_m"])
-    bm_hy_b = bmesh.new()
-    add_box_to_bmesh(bm_hy_b, hy_pos + Vector((0.0, 0.0, hy_h * 0.5)), (hy_fw, hy_fd, hy_h))
-    finalize_mesh_obj("zone3_hysan_podium_tower", bm_hy_b, mat_cwb_facade)
-
-    sc_w, sc_h = hy["screen_size_m"]
+    sc_w, sc_h = float(hy["screen_size_m"][0]), float(hy["screen_size_m"][1])
     sc_y = float(hy["screen_center_y_m"])
+
+    # Hysan corner retail podium + beveled mega-LED bezel & emissive blue screen facing the apex
+    add_frame_box(
+        bm_cwb_batch,
+        pts[hy_idx],
+        rights[hy_idx],
+        tangents[hy_idx],
+        (-(hy_lat + hy_bw * 0.5), 0.0, hy_h * 0.5),
+        (hy_bw, hy_bd, hy_h),
+    )
     bm_hy_fr = bmesh.new()
     bm_hy_sc = bmesh.new()
-    screen_center = Vector((hy_pos.x - hy_fw * 0.5 - 0.12, hy_pos.y, sc_y))
-    add_box_to_bmesh(bm_hy_fr, screen_center + Vector((0.08, 0.0, 0.0)), (0.26, sc_w + 0.6, sc_h + 0.6), bevel_width=0.05)
-    add_box_to_bmesh(bm_hy_sc, screen_center + Vector((-0.08, 0.0, 0.0)), (0.08, sc_w, sc_h))
-    finalize_mesh_obj("zone3_hysan_led_frame", bm_hy_fr, mat_hysan_frame)
-    finalize_mesh_obj("zone3_hysan_mega_led_screen", bm_hy_sc, mat_hysan_screen)
+    add_frame_box(
+        bm_hy_fr,
+        pts[hy_idx],
+        rights[hy_idx],
+        tangents[hy_idx],
+        (-hy_lat + 0.14, 0.0, sc_y),
+        (0.32, sc_w + 0.8, sc_h + 0.8),
+        bevel_width=0.06,
+    )
+    add_frame_box(
+        bm_hy_sc,
+        pts[hy_idx],
+        rights[hy_idx],
+        tangents[hy_idx],
+        (-hy_lat + 0.30, 0.0, sc_y),
+        (0.08, sc_w, sc_h),
+    )
+    finalize_mesh_obj("zone3_hysan_led_frame", bm_hy_fr, mat_hysan_frame, uv_scale=0.3)
+    finalize_mesh_obj("zone3_hysan_mega_led_screen", bm_hy_sc, mat_hysan_screen, uv_scale=0.2)
 
-    # Commercial canyon facades & infield blocks
-    bm_cwb = bmesh.new()
+    # Zone 3 Modular HK Commercial Facades along S-Bend (strictly within <= 20m envelope)
     nc = z3["neon_commercial_corridor"]
-    # South outer commercial row along Z = +38.5
-    add_box_to_bmesh(bm_cwb, t2b(0.0, 0.1, 38.6) + Vector((0.0, 0.0, 11.0)), (38.0, 4.4, 22.0))
-    # East outer commercial row along X = +38.2
-    add_box_to_bmesh(bm_cwb, t2b(38.2, 0.4, 8.0) + Vector((0.0, 0.0, 12.0)), (4.2, 24.0, 24.0))
-    for blk in z3["infield_commercial_blocks"]:
-        bp = t2b(*blk["position"])
-        bw, bd = blk["footprint_m"]
-        bh = float(blk["height_m"])
-        add_box_to_bmesh(bm_cwb, bp + Vector((0.0, 0.0, bh * 0.5)), (bw, bd, bh))
-    finalize_mesh_obj("zone3_cwb_commercial_blocks", bm_cwb, mat_cwb_facade)
+    nc_s = int(nc["start_point_index"]) * samples_per_seg
+    nc_e = int(nc["end_point_index"]) * samples_per_seg
+    next_cwb = arc_len[nc_s] + 6.0
+    for idx in range(nc_s, nc_e + 4):
+        ii = idx % n
+        if arc_len[ii] >= next_cwb:
+            for side_s in (-1.0, 1.0):
+                b_depth = rng.uniform(6.5, 9.0)
+                b_lat = half_w + curb_w + 2.4 + b_depth * 0.5
+                if b_lat + b_depth * 0.5 - half_w <= max_facade_env:
+                    b_h = rng.uniform(22.0, 38.0)
+                    add_frame_box(
+                        bm_cwb_batch,
+                        pts[ii],
+                        rights[ii],
+                        tangents[ii],
+                        (side_s * b_lat, 0.0, b_h * 0.5),
+                        (b_depth, bay_spacing * 0.88, b_h),
+                    )
+            next_cwb += bay_spacing
 
-    # Double-decker projecting vertical HK neon lightboxes along South corridor (deterministic PRNG)
+    # 44 Double-Decker Vertical Projecting HK Neon Signboards (batched into 5 palette meshes)
     sign_bms = [bmesh.new() for _ in neon_palette]
-    for s_idx in range(int(nc["vertical_neon_sign_count"])):
-        side = -1 if s_idx % 2 == 0 else 1
-        x_pos = rng.uniform(float(nc["start_x"]), float(nc["end_x"]))
-        z_wall = float(nc["south_side_z"]) if side < 0 else float(nc["north_side_z"])
-        z_proj = z_wall - 1.35 if side < 0 else z_wall + 1.35
-        elev = rng.uniform(float(nc["elevation_range_m"][0]), float(nc["elevation_range_m"][1]))
-        sh = rng.uniform(2.6, 5.2)
-        sw_sign = rng.uniform(0.95, 1.55)
-        pal_idx = s_idx % len(neon_palette)
-        add_box_to_bmesh(sign_bms[pal_idx], t2b(x_pos, elev, z_proj), (0.28, sw_sign, sh))
-    for i, bm_n in enumerate(sign_bms):
+    sign_cnt = int(nc["vertical_neon_sign_count"])
+    elev_lo, elev_hi = float(nc["elevation_range_m"][0]), float(nc["elevation_range_m"][1])
+    for s_i in range(sign_cnt):
+        frac = (s_i + 0.5) / float(sign_cnt)
+        ii = int(round(nc_s + frac * (nc_e - nc_s))) % n
+        side_s = -1.0 if s_i % 2 == 0 else 1.0
+        elev = rng.uniform(elev_lo, elev_hi)
+        sh = rng.uniform(3.0, 6.0)
+        sw_sign = rng.uniform(1.1, 1.8)
+        proj_lat = side_s * (half_w + 1.65)
+        add_frame_box(sign_bms[s_i % len(neon_palette)], pts[ii], rights[ii], tangents[ii], (proj_lat, 0.0, elev), (sw_sign, 0.30, sh))
+    for p_i, bm_n in enumerate(sign_bms):
         if len(bm_n.verts) > 0:
-            finalize_mesh_obj(f"zone3_hk_neon_signs_{i}", bm_n, neon_palette[i])
+            finalize_mesh_obj(f"zone3_hk_neon_signs_{p_i}", bm_n, neon_palette[p_i], uv_scale=0.5)
         else:
             bm_n.free()
 
-    # Golden-Yellow HK Zebra Crossing Stripes
+    # Golden-Yellow HK Zebra Crossing Stripes at Zone 3 S-Bend Exit
     zc = nc["zebra_crossing"]
-    zc_c = t2b(*zc["center"])
+    zc_idx = sample_spline_idx(int(zc["spline_point_index"]), float(zc["t_fraction"]), samples_per_seg, n)
     bm_zeb = bmesh.new()
     stripe_cnt = int(zc["stripe_count"])
-    span_z = float(zc["span_z_m"])
-    stripe_w = float(zc["width_x_m"])
-    step = span_z / float(stripe_cnt)
+    span_x = float(zc["span_across_track_m"])
+    stripe_len = float(zc["width_along_track_m"])
+    step = span_x / float(stripe_cnt)
     for k in range(stripe_cnt):
-        dy = -span_z * 0.5 + (k + 0.5) * step
-        add_box_to_bmesh(bm_zeb, zc_c + Vector((0.0, dy, 0.012)), (stripe_w, step * 0.54, 0.012))
-    finalize_mesh_obj("zone3_hk_zebra_crossing", bm_zeb, mat_zebra_yellow)
+        dx = -span_x * 0.5 + (k + 0.5) * step
+        add_frame_box(bm_zeb, pts[zc_idx], rights[zc_idx], tangents[zc_idx], (dx, 0.0, 0.014), (step * 0.54, stripe_len, 0.014))
+    finalize_mesh_obj("zone3_hk_zebra_crossing", bm_zeb, mat_zebra_yellow, uv_scale=0.5)
 
-    # 7. Zone 4: Victoria Harbour Water Plane, Skyline Silhouettes & 2 Sky Laser Beams
-    z4 = layout["zones"]["zone4_harbour_skyline"]
+    # Finalize batched Central & CWB architectural meshes (only 6 draw calls total!)
+    finalize_mesh_obj("corridor_central_glass_towers", bm_glass_batch, mat_glass_tower, uv_scale=0.12)
+    finalize_mesh_obj("zone2_boc_tower_x_frame_led", bm_boc_led, mat_boc_led, uv_scale=0.25)
+    finalize_mesh_obj("zone2_boa_tower_body", bm_boa_body, mat_boa_body, uv_scale=0.15)
+    finalize_mesh_obj("zone2_boa_red_strips", bm_boa_red, mat_boa_red, uv_scale=0.25)
+    finalize_mesh_obj("corridor_cyan_edge_trims", bm_cyan_trim, mat_cyan_led, uv_scale=0.25)
+    finalize_mesh_obj("corridor_magenta_edge_trims", bm_magenta_trim, mat_magenta_led, uv_scale=0.25)
+    finalize_mesh_obj("corridor_cwb_commercial_facades", bm_cwb_batch, mat_cwb_facade, uv_scale=0.15)
+
+    # 7. Modular Repeating Streetlamps across Zones 2-4 (batched into 2 meshes: poles + warm heads)
+    sl_cfg = layout["instancing_architecture"]["modular_pools"]["streetlamps"]
+    sl_spacing = float(sl_cfg["spacing_m"])
+    sl_h = float(sl_cfg["height_m"])
+    bm_poles = bmesh.new()
+    next_sl = arc_len[idx_tun_end + 4]
+    for idx in range(idx_tun_end + 4, n):
+        if arc_len[idx] >= next_sl:
+            # On Zone 4 waterfront, place lamps on South/Right side so North harbour stays 100% open
+            side_s = 1.0 if idx >= pr_s else (-1.0 if (idx // 6) % 2 == 0 else 1.0)
+            p_lat = side_s * (half_w + curb_w + 0.65)
+            add_frame_box(bm_poles, pts[idx], rights[idx], tangents[idx], (p_lat, 0.0, sl_h * 0.5), (0.18, 0.18, sl_h))
+            add_frame_box(bm_poles, pts[idx], rights[idx], tangents[idx], (p_lat - side_s * 1.1, 0.0, sl_h - 0.15), (2.2, 0.14, 0.14))
+            add_frame_box(bm_warm_lamps, pts[idx], rights[idx], tangents[idx], (p_lat - side_s * 2.1, 0.0, sl_h - 0.28), (0.65, 0.34, 0.16))
+            next_sl += sl_spacing
+    finalize_mesh_obj("corridor_streetlamp_poles", bm_poles, mat_gantry_steel, uv_scale=0.4)
+    finalize_mesh_obj("corridor_warm_lamps_2900k", bm_warm_lamps, mat_warm_lamp, uv_scale=0.5)
+
+    # 8. Zone 4 (~389m): Victoria Harbour Water Plane, Distant Skyline Silhouettes & 2 Sky Laser Beams
     wp = z4["water_plane"]
     bm_water = bmesh.new()
-    add_box_to_bmesh(bm_water, t2b(*wp["center"]), (float(wp["size_m"][0]), float(wp["size_m"][1]), 0.1))
-    finalize_mesh_obj("zone4_victoria_harbour_water", bm_water, mat_harbour_water, uv_scale=0.05)
+    add_box_to_bmesh(bm_water, t2b(*wp["center"]), (float(wp["size_m"][0]), float(wp["size_m"][1]), 0.15))
+    finalize_mesh_obj("zone4_victoria_harbour_water", bm_water, mat_harbour_water, uv_scale=0.02)
 
     bm_sky = bmesh.new()
     bm_sky_acc = bmesh.new()
@@ -756,14 +947,15 @@ def build_track_clean(layout: dict) -> Path:
         tw_w, tw_d, tw_h = float(tw["width_m"]), float(tw["depth_m"]), float(tw["height_m"])
         add_box_to_bmesh(bm_sky, tp + Vector((0.0, 0.0, tw_h * 0.5)), (tw_w, tw_d, tw_h))
         if tw["id"] == "central_plaza_spire":
-            add_box_to_bmesh(bm_sky_acc, tp + Vector((0.0, 0.0, tw_h + 9.0)), (1.2, 1.2, 18.0))
-            add_box_to_bmesh(bm_sky_acc, tp + Vector((0.0, -tw_d * 0.5 - 0.15, tw_h * 0.5)), (1.1, 0.25, tw_h * 0.92))
+            add_box_to_bmesh(bm_sky_acc, tp + Vector((0.0, 0.0, tw_h + 18.0)), (2.0, 2.0, 36.0))
+            add_box_to_bmesh(bm_sky_acc, tp + Vector((0.0, -tw_d * 0.5 - 0.3, tw_h * 0.5)), (1.8, 0.4, tw_h * 0.92))
         else:
-            add_box_to_bmesh(bm_sky_acc, tp + Vector((0.0, -tw_d * 0.5 - 0.15, tw_h - 1.5)), (tw_w * 0.85, 0.25, 1.8))
-    finalize_mesh_obj("zone4_skyline_silhouettes", bm_sky, mat_skyline_dark)
-    finalize_mesh_obj("zone4_skyline_crown_accents", bm_sky_acc, mat_skyline_gold)
+            add_box_to_bmesh(bm_sky_acc, tp + Vector((0.0, -tw_d * 0.5 - 0.3, tw_h - 2.5)), (tw_w * 0.86, 0.4, 3.0))
+    finalize_mesh_obj("zone4_skyline_silhouettes", bm_sky, mat_skyline_dark, uv_scale=0.05)
+    finalize_mesh_obj("zone4_skyline_crown_accents", bm_sky_acc, mat_skyline_gold, uv_scale=0.1)
 
-    # 2 Diagonal Skyward Laser Beam Placeholder Meshes
+    # 2 Diagonal Skyward Laser Beams (batched into 1 mesh -> 1 draw call!)
+    bm_lasers = bmesh.new()
     for lz in z4["sky_lasers"]:
         p0 = t2b(*lz["origin"])
         p1 = t2b(*lz["target"])
@@ -771,24 +963,27 @@ def build_track_clean(layout: dict) -> Path:
         length = d.length
         mid = (p0 + p1) * 0.5
         quat = Vector((0.0, 0.0, 1.0)).rotation_difference(d.normalized())
-        bm_l = bmesh.new()
         mat_l = Matrix.Translation(mid) @ quat.to_matrix().to_4x4()
         bmesh.ops.create_cone(
-            bm_l,
+            bm_lasers,
             cap_ends=False,
             segments=10,
-            radius1=0.25,
-            radius2=1.45,
+            radius1=0.45,
+            radius2=2.60,
             depth=length,
             matrix=mat_l,
         )
-        finalize_mesh_obj(f"zone4_{lz['id']}", bm_l, mat_laser_beam, smooth=True)
+    finalize_mesh_obj("zone4_sky_lasers", bm_lasers, mat_laser_beam, smooth=True, uv_scale=0.05)
 
     # Export track_clean.glb
     out_path = RAW_ASSETS_DIR / "track_clean.glb"
     export_glb_safe(out_path, selected_only=False)
+    obj_cnt = len(bpy.context.scene.objects)
     tris = count_scene_tris(list(bpy.context.scene.objects))
-    print(f"[TRACK] Exported {out_path} | Objects: {len(bpy.context.scene.objects)} | Tris: {tris:,}")
+    print(
+        f"[TRACK] Exported {out_path} | Loop: ~{total_len:.1f}m | "
+        f"Batched Meshes (Draw Calls): {obj_cnt} (budget <= 165) | Tris: {tris:,}"
+    )
     return out_path
 
 

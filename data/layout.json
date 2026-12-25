@@ -1,7 +1,7 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "2.0.0",
   "project": "hk-night-racer",
-  "theme": "Hong Kong Island 80m x 80m High-Density Rainy-Night Continuous Drift Circuit",
+  "theme": "Hong Kong Island 1.5 km High-Speed Rainy-Night Corridor Closed-Loop Circuit",
   "units": "meters",
   "coordinate_system": {
     "runtime": "threejs_gltf_right_handed_y_up",
@@ -10,21 +10,31 @@
     "up": [0, 1, 0],
     "blender_conversion": "blender(x, y, z) = (three.x, -three.z, three.y)"
   },
-  "sandbox_bounds": {
-    "min_x": -40.0,
-    "max_x": 40.0,
-    "min_z": -40.0,
-    "max_z": 40.0,
-    "width_m": 80.0,
-    "depth_m": 80.0
+  "circuit_bounds": {
+    "min_x": -227.0,
+    "max_x": 228.0,
+    "min_z": -141.0,
+    "max_z": 141.0,
+    "width_m": 455.0,
+    "depth_m": 282.0,
+    "corridor_facade_envelope_m": 20.0,
+    "min_non_adjacent_clearance_m": 98.2
   },
   "track": {
     "closed_loop": true,
     "direction": "clockwise",
-    "road_width_m": 11.0,
-    "half_width_m": 5.5,
+    "road_width_m": 13.0,
+    "half_width_m": 6.5,
     "lane_count": 3,
-    "approximate_length_m": 214.25,
+    "approximate_length_m": 1484.8,
+    "min_turn_radius_m": 24.0,
+    "max_grade_percent": 2.0,
+    "zone_lengths_m": {
+      "zone1_tunnel": 392.2,
+      "zone2_central": 355.8,
+      "zone3_causeway_bay": 348.2,
+      "zone4_harbour_waterfront": 388.6
+    },
     "curb": {
       "height_m": 0.15,
       "width_m": 0.45,
@@ -32,29 +42,43 @@
       "sides": ["inner", "outer"]
     },
     "centerline_points": [
-      { "id": "p00", "zone": "zone1_tunnel_approach", "x": -30.0, "y": 0.00, "z": 15.0 },
-      { "id": "p01", "zone": "zone1_tunnel_portal",   "x": -30.0, "y": 0.00, "z": 5.0 },
-      { "id": "p02", "zone": "zone1_tunnel_bore",     "x": -30.0, "y": 0.00, "z": -5.0 },
-      { "id": "p03", "zone": "zone1_tunnel_bore",     "x": -30.0, "y": 0.00, "z": -15.0 },
-      { "id": "p04", "zone": "zone1_tunnel_split",    "x": -27.98, "y": 0.00, "z": -22.50 },
-      { "id": "p05", "zone": "zone1_tunnel_split",    "x": -22.50, "y": 0.05, "z": -27.98 },
-      { "id": "p06", "zone": "zone2_stonewall_start", "x": -15.0, "y": 0.20, "z": -30.0 },
-      { "id": "p07", "zone": "zone2_stonewall_climb", "x": -5.0,  "y": 0.80, "z": -30.0 },
-      { "id": "p08", "zone": "zone2_footbridge_in",   "x": 5.0,   "y": 1.35, "z": -30.0 },
-      { "id": "p09", "zone": "zone2_footbridge_mid",  "x": 15.0,  "y": 1.40, "z": -30.0 },
-      { "id": "p10", "zone": "zone3_hysan_entry",     "x": 22.50, "y": 1.30, "z": -27.98 },
-      { "id": "p11", "zone": "zone3_hysan_apex",      "x": 27.98, "y": 1.05, "z": -22.50 },
-      { "id": "p12", "zone": "zone3_hysan_exit",      "x": 30.0,  "y": 0.80, "z": -15.0 },
-      { "id": "p13", "zone": "zone3_cwb_east",        "x": 30.0,  "y": 0.55, "z": 0.0 },
-      { "id": "p14", "zone": "zone3_neon_turn_in",    "x": 30.0,  "y": 0.45, "z": 15.0 },
-      { "id": "p15", "zone": "zone3_neon_apex",       "x": 27.98, "y": 0.35, "z": 22.50 },
-      { "id": "p16", "zone": "zone3_neon_exit",       "x": 22.50, "y": 0.25, "z": 27.98 },
-      { "id": "p17", "zone": "zone3_neon_corridor",   "x": 15.0,  "y": 0.20, "z": 30.0 },
-      { "id": "p18", "zone": "zone3_zebra_crossing",  "x": 0.0,   "y": 0.10, "z": 30.0 },
-      { "id": "p19", "zone": "zone3_neon_west",       "x": -15.0, "y": 0.02, "z": 30.0 },
-      { "id": "p20", "zone": "zone1_loop_return",     "x": -22.50, "y": 0.00, "z": 27.98 },
-      { "id": "p21", "zone": "zone1_loop_return",     "x": -27.98, "y": 0.00, "z": 22.50 }
+      { "id": "p00", "zone": "zone1_tunnel_approach",  "x": 214.0,  "y": 0.0, "z": -78.0 },
+      { "id": "p01", "zone": "zone1_tunnel_portal",    "x": 220.0,  "y": 0.0, "z": -10.0 },
+      { "id": "p02", "zone": "zone1_tunnel_bore_1",    "x": 218.0,  "y": 0.0, "z": 58.0 },
+      { "id": "p03", "zone": "zone1_tunnel_bore_2",    "x": 192.0,  "y": 0.0, "z": 114.0 },
+      { "id": "p04", "zone": "zone1_tunnel_split",     "x": 136.0,  "y": 0.3, "z": 134.0 },
+      { "id": "p05", "zone": "zone1_tunnel_exit",      "x": 84.0,   "y": 1.0, "z": 108.0 },
+
+      { "id": "p06", "zone": "zone2_stonewall_climb",  "x": 56.0,   "y": 2.4, "z": 42.0 },
+      { "id": "p07", "zone": "zone2_stonewall_apex",   "x": 20.0,   "y": 3.8, "z": -30.0 },
+      { "id": "p08", "zone": "zone2_boulevard_crest",  "x": -38.0,  "y": 4.4, "z": -22.0 },
+      { "id": "p09", "zone": "zone2_boulevard_down",   "x": -64.0,  "y": 4.5, "z": 54.0 },
+      { "id": "p10", "zone": "zone2_footbridge_in",    "x": -94.0,  "y": 4.5, "z": 118.0 },
+
+      { "id": "p11", "zone": "zone3_hysan_entry",      "x": -150.0, "y": 4.4, "z": 134.0 },
+      { "id": "p12", "zone": "zone3_hysan_apex",       "x": -206.0, "y": 3.6, "z": 114.0 },
+      { "id": "p13", "zone": "zone3_hysan_exit",       "x": -220.0, "y": 2.9, "z": 54.0 },
+      { "id": "p14", "zone": "zone3_neon_sbend_1",     "x": -186.0, "y": 2.2, "z": 4.0 },
+      { "id": "p15", "zone": "zone3_neon_sbend_2",     "x": -200.0, "y": 1.5, "z": -56.0 },
+      { "id": "p16", "zone": "zone3_zebra_crossing",   "x": -194.0, "y": 0.8, "z": -106.0 },
+
+      { "id": "p17", "zone": "zone4_waterfront_in",    "x": -154.0, "y": 0.2, "z": -133.0 },
+      { "id": "p18", "zone": "zone4_waterfront_1",     "x": -84.0,  "y": 0.0, "z": -134.0 },
+      { "id": "p19", "zone": "zone4_waterfront_2",     "x": -4.0,   "y": 0.0, "z": -134.0 },
+      { "id": "p20", "zone": "zone4_waterfront_3",     "x": 80.0,   "y": 0.0, "z": -134.0 },
+      { "id": "p21", "zone": "zone4_ne_sweep",         "x": 160.0,  "y": 0.0, "z": -126.0 }
     ]
+  },
+  "instancing_architecture": {
+    "max_draw_calls_budget": 165,
+    "corridor_facade_max_offset_m": 20.0,
+    "strategy": "Merge static corridor geometry by PBR material in track_clean.glb; render repeated lamps, cones, water barriers, tunnel arch ribs, neon boxes, and modular facade bays via GPU InstancedMesh at runtime.",
+    "modular_pools": {
+      "streetlamps": { "spacing_m": 28.0, "zones": ["zone2_central", "zone3_causeway_bay", "zone4_harbour_waterfront"], "kelvin": 2600, "height_m": 8.5 },
+      "tunnel_arch_ribs": { "spacing_m": 16.0, "start_point_id": "p01", "end_point_id": "p04", "estimated_instances": 16 },
+      "corridor_facade_bays": { "bay_width_m": 18.0, "max_roadside_offset_m": 20.0, "zones": ["zone2_central", "zone3_causeway_bay"], "open_north_waterfront": true },
+      "vertical_neon_lightboxes": { "count": 44, "zones": ["zone3_causeway_bay"], "elevation_range_m": [4.2, 16.5], "instanced_by_palette_count": 5 }
+    }
   },
   "hero_car": {
     "reference": "refs/11_hero_car_studio.jpeg",
@@ -78,21 +102,22 @@
       "wheel_rr"
     ],
     "spawn": {
-      "position": [-30.0, 0.0, 21.0],
-      "yaw_rad": 0.0,
-      "facing_direction": [0.0, 0.0, -1.0],
-      "notes": "Aligned dead-center on Zone 1 tunnel approach facing North directly toward HKeToll gantry and tunnel portal."
+      "position": [216.8, 0.0, -56.0],
+      "yaw_rad": 3.05,
+      "facing_direction": [0.09, 0.0, 0.996],
+      "notes": "Aligned on Zone 1 tunnel approach heading South (+Z) directly under HKeToll gantry and orange cone funnel into the long curved tunnel bore."
     }
   },
   "zones": {
     "zone1_tunnel": {
-      "name": "Western Harbour Crossing Tunnel Portal & Curved Split Bore",
+      "name": "Western Harbour Crossing Tunnel Portal, Long Curved Bore & Split Exit (~392m)",
+      "target_length_m": 392.2,
       "refs": ["refs/01_tunnel_entry.png", "refs/02_tunnel_inside.png", "refs/03_tunnel_split.png"],
       "approach_gantry": {
-        "position": [-30.0, 0.0, 11.5],
-        "yaw_rad": 0.0,
-        "span_m": 12.6,
-        "clearance_m": 5.4,
+        "spline_point_index": 0,
+        "t_fraction": 0.52,
+        "span_m": 14.8,
+        "clearance_m": 5.6,
         "hketoll_board": {
           "title": "HKeToll",
           "fares": ["$8", "$12.5", "$20", "$25"],
@@ -104,18 +129,20 @@
         ]
       },
       "tunnel_shell": {
-        "start_point_id": "p01",
-        "end_point_id": "p05",
-        "clear_width_m": 12.2,
-        "crown_height_m": 5.8,
-        "dual_led_strip_offsets_x_m": [-2.8, 2.8],
-        "dual_led_strip_height_m": 5.35,
-        "led_kelvin": 5200
+        "start_point_index": 1,
+        "end_point_index": 4,
+        "end_extra_fraction": 0.72,
+        "clear_width_m": 14.4,
+        "crown_height_m": 6.0,
+        "dual_led_strip_offsets_x_m": [-3.2, 3.2],
+        "dual_led_strip_height_m": 5.55,
+        "led_kelvin": 5200,
+        "arch_rib_spacing_m": 16.0
       },
       "split_gantry": {
-        "position": [-26.2, 0.0, -24.2],
-        "yaw_rad": -0.7854,
-        "clearance_m": 4.9,
+        "spline_point_index": 4,
+        "t_fraction": 0.15,
+        "clearance_m": 5.0,
         "panels": [
           { "en": "Kennedy Town", "zh": "堅尼地城", "exit": "1B", "route": "4" },
           { "en": "Sai Ying Pun · Sheung Wan", "zh": "西營盤・上環", "exit": "1A", "route": null },
@@ -125,137 +152,149 @@
       "left_wall_chevrons": {
         "side": "outer_left",
         "raycast_snap_max_gap_m": 0.01,
-        "start_point_id": "p03",
-        "end_point_id": "p05",
-        "height_m": 1.65,
-        "cluster_count": 7
+        "start_point_index": 2,
+        "end_point_index": 4,
+        "height_m": 1.75,
+        "cluster_count": 14
       }
     },
     "zone2_central": {
-      "name": "Central Historic Granite Stonewall Uphill & Connaught Rd Curved Footbridge",
+      "name": "Central Historic Granite Stonewall Uphill, Boulevard Canyon & Connaught Rd Footbridge (~356m)",
+      "target_length_m": 355.8,
       "refs": ["refs/04_central_stonewall.png", "refs/05_central_boulevard.png", "refs/06_central_footbridge.png"],
       "granite_stonewall": {
-        "start": [-15.0, 0.20, -36.1],
-        "end": [2.0, 1.25, -36.1],
-        "height_m": 2.85,
-        "thickness_m": 0.9,
+        "start_point_index": 5,
+        "end_point_index": 7,
+        "side": "left",
+        "lateral_offset_m": 7.6,
+        "height_m": 3.1,
+        "thickness_m": 1.1,
         "pom_distance_gate_m": 18.0,
         "guardrail_height_m": 1.05,
-        "no_right_turn_sign_pos": [-9.0, 0.55, -35.75]
+        "no_right_turn_sign_spline_index": 6,
+        "no_right_turn_sign_t": 0.35
       },
       "connaught_footbridge": {
-        "center": [10.0, 1.38, -30.0],
-        "yaw_rad": 0.0,
-        "span_z_m": 15.2,
-        "deck_width_x_m": 4.2,
-        "clearance_m": 5.6,
-        "arch_rise_m": 2.4,
+        "spline_point_index": 10,
+        "t_fraction": 0.55,
+        "span_m": 17.6,
+        "deck_width_m": 4.6,
+        "clearance_m": 5.8,
+        "arch_rise_m": 2.7,
         "arch_color_hex": "#3D8B86"
       },
       "wall_lamp_barriers": {
-        "start_x": 2.0,
-        "end_x": 18.0,
-        "left_z": -35.95,
-        "right_z": -24.05,
-        "height_m": 1.25,
-        "lamp_spacing_m": 5.0,
+        "start_point_index": 9,
+        "end_point_index": 11,
+        "height_m": 1.3,
+        "lamp_spacing_m": 8.0,
         "lamp_kelvin": 2900
       },
       "landmarks": [
         {
           "id": "boc_tower",
           "name": "Bank of China Tower",
-          "position": [-6.0, 0.0, -14.0],
-          "footprint_m": [11.0, 11.0],
-          "height_m": 54.0,
+          "position": [-6.0, 0.0, 48.0],
+          "footprint_m": [22.0, 22.0],
+          "height_m": 135.0,
           "style": "x_frame_white_led",
           "accent_hex": "#D8F4FF"
         },
         {
           "id": "boa_tower",
           "name": "Bank of America Tower",
-          "position": [-17.5, 0.0, -11.5],
-          "footprint_m": [9.0, 9.0],
-          "height_m": 36.0,
+          "position": [22.0, 0.0, 82.0],
+          "footprint_m": [18.0, 18.0],
+          "height_m": 88.0,
           "style": "red_blue_vertical_strips",
           "accent_hex": "#FF2424"
         },
         {
           "id": "central_exchange_tower",
           "name": "Central Cyan/Magenta Glass Tower",
-          "position": [8.5, 0.0, -13.5],
-          "footprint_m": [12.0, 10.5],
-          "height_m": 44.0,
+          "position": [-124.0, 0.0, 96.0],
+          "footprint_m": [20.0, 18.0],
+          "height_m": 108.0,
           "style": "cyan_magenta_edge_led",
           "accent_hex": "#24C8FF"
         }
       ]
     },
     "zone3_causeway_bay": {
-      "name": "Causeway Bay Hysan Giant Blue LED & Dense HK Neon Commercial Bend",
+      "name": "Causeway Bay Hysan Giant Blue LED, Dense HK Neon Corridor & High-Speed S-Bend (~348m)",
+      "target_length_m": 348.2,
       "refs": ["refs/07_cwb_hysan.jpg", "refs/08_hk_neon_street.jpeg"],
       "hysan_mega_led": {
-        "building_center": [37.2, 0.80, -16.0],
-        "footprint_m": [5.5, 22.0],
-        "building_height_m": 28.0,
-        "screen_size_m": [16.0, 11.5],
-        "screen_center_y_m": 10.5,
-        "facing_normal": [-1.0, 0.0, 0.0],
+        "spline_point_index": 12,
+        "t_fraction": 0.45,
+        "side": "left",
+        "lateral_offset_m": 11.5,
+        "building_footprint_m": [14.0, 32.0],
+        "building_height_m": 44.0,
+        "screen_size_m": [24.0, 16.0],
+        "screen_center_y_m": 13.5,
         "primary_hex": "#1A6BFF",
         "raycast_snap_max_gap_m": 0.01
       },
       "neon_commercial_corridor": {
-        "north_side_z": 24.0,
-        "south_side_z": 36.2,
-        "start_x": -14.0,
-        "end_x": 16.0,
+        "start_point_index": 13,
+        "end_point_index": 16,
+        "corridor_offset_m": 12.5,
+        "max_building_depth_m": 7.5,
         "storefront_fascias": [
-          { "label": "citibank 花旗銀行", "side": "south_left", "x": 6.0, "color_hex": "#1050C8" },
-          { "label": "HSBC 滙豐", "side": "north_right", "x": 4.0, "color_hex": "#EE2222" }
+          { "label": "citibank 花旗銀行", "side": "left", "spline_point_index": 14, "color_hex": "#1050C8" },
+          { "label": "HSBC 滙豐", "side": "right", "spline_point_index": 14, "color_hex": "#EE2222" }
         ],
-        "vertical_neon_sign_count": 18,
-        "elevation_range_m": [3.8, 15.0],
+        "vertical_neon_sign_count": 44,
+        "elevation_range_m": [4.2, 16.5],
         "zebra_crossing": {
-          "center": [0.0, 0.10, 30.0],
-          "width_x_m": 4.2,
-          "span_z_m": 10.6,
+          "spline_point_index": 16,
+          "t_fraction": 0.15,
+          "width_along_track_m": 4.8,
+          "span_across_track_m": 12.6,
           "stripe_color_hex": "#F0B824",
-          "stripe_count": 9
+          "stripe_count": 11
         }
-      },
-      "infield_commercial_blocks": [
-        { "id": "cwb_infield_east", "position": [13.0, 0.40, 8.0], "footprint_m": [15.0, 18.0], "height_m": 26.0 },
-        { "id": "cwb_infield_west", "position": [-8.0, 0.15, 10.0], "footprint_m": [16.0, 14.0], "height_m": 22.0 }
-      ]
+      }
     },
-    "zone4_harbour_skyline": {
-      "name": "Victoria Harbour Night Skyline & Twin Sky Lasers Distant Vista",
+    "zone4_harbour_waterfront": {
+      "name": "Victoria Harbour Open Waterfront Top-Speed Straight & Sweeping NE Bend (~389m)",
+      "target_length_m": 388.6,
       "refs": ["refs/09_central_skyline_ref.jpeg", "refs/10_harbour_skyline.webp"],
+      "promenade_railing": {
+        "start_point_index": 17,
+        "end_point_index": 21,
+        "side": "left",
+        "lateral_offset_m": 8.0,
+        "height_m": 1.1,
+        "notes": "Low open steel promenade rail along North edge keeping Victoria Harbour & skyline 100% unobstructed."
+      },
       "water_plane": {
-        "center": [0.0, -1.8, -88.0],
-        "size_m": [260.0, 96.0],
+        "center": [0.0, -2.5, -245.0],
+        "size_m": [720.0, 210.0],
         "reflection_palette_hex": ["#124CFF", "#E8248A", "#E82020", "#12D88A", "#FFB438"]
       },
       "skyline_silhouettes": [
-        { "id": "central_plaza_spire", "position": [4.0, -1.8, -132.0], "width_m": 14.0, "depth_m": 14.0, "height_m": 92.0, "accent_hex": "#FFB840" },
-        { "id": "hkcec_gullwing", "position": [-14.0, -1.8, -124.0], "width_m": 28.0, "depth_m": 16.0, "height_m": 18.0, "accent_hex": "#3498FF" },
-        { "id": "cheung_kong_vista", "position": [-46.0, -1.8, -135.0], "width_m": 16.0, "depth_m": 16.0, "height_m": 78.0, "accent_hex": "#E2EEFF" },
-        { "id": "hsbc_truss_vista", "position": [-68.0, -1.8, -130.0], "width_m": 18.0, "depth_m": 14.0, "height_m": 56.0, "accent_hex": "#FF2B7A" },
-        { "id": "kowloon_east_cluster", "position": [36.0, -1.8, -134.0], "width_m": 20.0, "depth_m": 15.0, "height_m": 64.0, "accent_hex": "#1E66FF" },
-        { "id": "kowloon_far_east", "position": [64.0, -1.8, -132.0], "width_m": 18.0, "depth_m": 14.0, "height_m": 58.0, "accent_hex": "#FF3244" }
+        { "id": "central_plaza_spire", "position": [10.0, -2.5, -340.0], "width_m": 26.0, "depth_m": 26.0, "height_m": 168.0, "accent_hex": "#FFB840" },
+        { "id": "hkcec_gullwing", "position": [-38.0, -2.5, -320.0], "width_m": 62.0, "depth_m": 30.0, "height_m": 32.0, "accent_hex": "#3498FF" },
+        { "id": "cheung_kong_vista", "position": [-115.0, -2.5, -345.0], "width_m": 30.0, "depth_m": 30.0, "height_m": 142.0, "accent_hex": "#E2EEFF" },
+        { "id": "hsbc_truss_vista", "position": [-172.0, -2.5, -335.0], "width_m": 34.0, "depth_m": 26.0, "height_m": 106.0, "accent_hex": "#FF2B7A" },
+        { "id": "kowloon_east_cluster", "position": [86.0, -2.5, -342.0], "width_m": 38.0, "depth_m": 28.0, "height_m": 124.0, "accent_hex": "#1E66FF" },
+        { "id": "kowloon_far_east", "position": [160.0, -2.5, -338.0], "width_m": 36.0, "depth_m": 26.0, "height_m": 112.0, "accent_hex": "#FF3244" },
+        { "id": "west_kowloon_anchor", "position": [-240.0, -2.5, -342.0], "width_m": 34.0, "depth_m": 28.0, "height_m": 128.0, "accent_hex": "#22E4FF" }
       ],
       "sky_lasers": [
         {
           "id": "laser_west",
-          "origin": [-28.0, 56.0, -130.0],
-          "target": [-76.0, 125.0, -145.0],
+          "origin": [-68.0, 108.0, -338.0],
+          "target": [-168.0, 235.0, -365.0],
           "color_hex": "#38FFB8",
           "sweep_rad": 0.14
         },
         {
           "id": "laser_east",
-          "origin": [36.0, 62.0, -132.0],
-          "target": [10.0, 128.0, -146.0],
+          "origin": [86.0, 120.0, -340.0],
+          "target": [26.0, 242.0, -368.0],
           "color_hex": "#28E6C8",
           "sweep_rad": -0.12
         }
@@ -264,36 +303,43 @@
   },
   "dynamic_props": {
     "traffic_cones": {
+      "instanced_mesh_pool": "cone_orange_white_pool",
       "mass_kg": 4.2,
       "height_m": 0.72,
       "base_width_m": 0.36,
       "material": "orange_white_reflective",
       "instances": [
-        { "id": "cone_w1", "position": [-35.0, 0.0, 18.5] },
-        { "id": "cone_w2", "position": [-35.0, 0.0, 16.0] },
-        { "id": "cone_w3", "position": [-35.0, 0.0, 13.5] },
-        { "id": "cone_w4", "position": [-35.0, 0.0, 11.0] },
-        { "id": "cone_w5", "position": [-35.0, 0.0, 8.5] },
-        { "id": "cone_e1", "position": [-25.0, 0.0, 18.5] },
-        { "id": "cone_e2", "position": [-25.0, 0.0, 16.0] },
-        { "id": "cone_e3", "position": [-25.0, 0.0, 13.5] },
-        { "id": "cone_e4", "position": [-25.0, 0.0, 11.0] },
-        { "id": "cone_e5", "position": [-25.0, 0.0, 8.5] },
-        { "id": "cone_cwb1", "position": [34.8, 0.75, -13.0] },
-        { "id": "cone_cwb2", "position": [34.8, 0.65, -9.5] }
+        { "id": "cone_w1", "position": [223.8, 0.0, -48.0] },
+        { "id": "cone_w2", "position": [224.2, 0.0, -42.0] },
+        { "id": "cone_w3", "position": [224.6, 0.0, -36.0] },
+        { "id": "cone_w4", "position": [225.0, 0.0, -30.0] },
+        { "id": "cone_w5", "position": [225.4, 0.0, -24.0] },
+        { "id": "cone_w6", "position": [225.8, 0.0, -18.0] },
+        { "id": "cone_e1", "position": [211.2, 0.0, -48.0] },
+        { "id": "cone_e2", "position": [211.6, 0.0, -42.0] },
+        { "id": "cone_e3", "position": [212.0, 0.0, -36.0] },
+        { "id": "cone_e4", "position": [212.4, 0.0, -30.0] },
+        { "id": "cone_e5", "position": [212.8, 0.0, -24.0] },
+        { "id": "cone_e6", "position": [213.2, 0.0, -18.0] },
+        { "id": "cone_cwb1", "position": [-225.5, 3.0, 62.0] },
+        { "id": "cone_cwb2", "position": [-225.8, 2.9, 54.0] },
+        { "id": "cone_cwb3", "position": [-225.2, 2.8, 46.0] }
       ]
     },
     "water_barriers": {
+      "instanced_mesh_pool": "water_barrier_hdpe_pool",
       "mass_kg": 28.0,
       "size_m": [1.5, 0.82, 0.48],
       "material": "red_white_hdpe_jersey",
       "instances": [
-        { "id": "wb_tunnel_split_1", "position": [-24.4, 0.0, -15.5], "yaw_rad": 0.25 },
-        { "id": "wb_tunnel_split_2", "position": [-23.4, 0.0, -17.3], "yaw_rad": 0.55 },
-        { "id": "wb_hysan_runoff_1", "position": [34.9, 1.05, -21.0], "yaw_rad": 0.15 },
-        { "id": "wb_hysan_runoff_2", "position": [35.0, 0.92, -19.2], "yaw_rad": 0.05 },
-        { "id": "wb_neon_corner_1", "position": [34.9, 0.40, 18.5], "yaw_rad": -0.25 },
-        { "id": "wb_neon_corner_2", "position": [33.8, 0.35, 20.3], "yaw_rad": -0.50 }
+        { "id": "wb_tunnel_split_1", "position": [138.0, 0.3, 126.8], "yaw_rad": 1.35 },
+        { "id": "wb_tunnel_split_2", "position": [134.5, 0.3, 126.2], "yaw_rad": 1.48 },
+        { "id": "wb_tunnel_split_3", "position": [131.0, 0.3, 125.5], "yaw_rad": 1.55 },
+        { "id": "wb_hysan_runoff_1", "position": [-212.0, 3.6, 118.5], "yaw_rad": 0.45 },
+        { "id": "wb_hysan_runoff_2", "position": [-215.0, 3.5, 115.2], "yaw_rad": 0.65 },
+        { "id": "wb_sbend_runoff_1", "position": [-206.8, 1.5, -54.0], "yaw_rad": 0.05 },
+        { "id": "wb_sbend_runoff_2", "position": [-206.8, 1.4, -58.0], "yaw_rad": 0.0 },
+        { "id": "wb_ne_sweep_1", "position": [196.0, 0.0, -118.0], "yaw_rad": -0.65 }
       ]
     }
   },
@@ -301,51 +347,52 @@
     {
       "id": "qa_cam_1_tunnel_portal",
       "zone": "zone1_tunnel",
-      "position": [-30.0, 2.2, 26.5],
-      "target": [-30.0, 3.0, 6.0],
+      "position": [215.5, 2.4, -68.0],
+      "target": [219.5, 3.2, -12.0],
       "fov_deg": 52,
       "checks": [
         "HKeToll $8/$12.5/$20/$25 matrix + blue gantry All Districts/Central legibility",
-        "Orange-white traffic cone arrays pre-settled on road",
-        "Hero car matte-red rear stance & taillight glow at spawn",
-        "Tunnel dual ceiling LED strips leading into dark curved bore"
+        "Orange-white traffic cone funnel pre-settled on 13m road",
+        "Hero car matte-red rear stance & taillight glow at Zone 1 spawn",
+        "Long dual ceiling LED strip rows curving smoothly through tunnel bore"
       ]
     },
     {
       "id": "qa_cam_2_central_stonewall_footbridge",
       "zone": "zone2_central",
-      "position": [-12.0, 2.0, -30.0],
-      "target": [12.0, 4.2, -30.0],
+      "position": [-92.0, 6.8, 118.0],
+      "target": [-148.0, 8.2, 134.0],
       "fov_deg": 54,
       "checks": [
-        "Left granite stonewall POM relief + steel guardrail + No Right Turn sign",
-        "Connaught Rd curved teal pedestrian footbridge spanning straightaway",
-        "Concrete barrier recessed warm-amber wall-washer lights",
-        "Bank of China X-frame white LED & Bank of America red/blue strips"
+        "Connaught Rd curved teal arched pedestrian footbridge spanning 13m carriageway",
+        "Sloped concrete barriers with recessed warm-amber wall-washer bulkhead lights",
+        "Central skyscraper skyline (BOC X-frame white LED, Exchange cyan/magenta trims)",
+        "Clean transition from Zone 2 granite stonewall uphill climb (refs/04-06)"
       ]
     },
     {
-      "id": "qa_cam_3_cwb_hysan_neon",
+      "id": "qa_cam_3_cwb_hysan_neon_sbend",
       "zone": "zone3_causeway_bay",
-      "position": [24.0, 2.1, -24.5],
-      "target": [33.0, 4.8, -8.0],
+      "position": [-216.0, 5.4, 72.0],
+      "target": [-192.0, 6.5, -18.0],
       "fov_deg": 56,
       "checks": [
-        "Hysan Place giant blue LED mega-screen on outer drift corner",
-        "Wet asphalt blue/red reflections & puddle roughness contrast",
-        "Transition into dense double-decker HK vertical neon corridor & zebra crossing"
+        "Hysan Place giant blue LED mega-screen on outer left bend",
+        "High-speed S-bend packed with 20m-envelope double-decker HK neon lightboxes",
+        "citibank/HSBC storefront fascias, golden-yellow zebra crossing & wet reflections"
       ]
     },
     {
-      "id": "qa_cam_4_harbour_skyline_vista",
-      "zone": "zone4_harbour_skyline",
-      "position": [2.0, 3.6, -27.5],
-      "target": [0.0, 14.0, -125.0],
+      "id": "qa_cam_4_harbour_waterfront_straight",
+      "zone": "zone4_harbour_waterfront",
+      "position": [-115.0, 2.8, -134.0],
+      "target": [20.0, 24.0, -295.0],
       "fov_deg": 58,
       "checks": [
-        "Victoria Harbour dark water plane with vertical chromatic reflections",
-        "Central Plaza spire, HKCEC gull-wing, Cheung Kong & HSBC silhouettes",
-        "2 diagonal cyan/emerald skyward laser beams with soft alpha fade"
+        "Open 389m Victoria Harbour waterfront top-speed straight with low north railing",
+        "Dark Victoria Harbour water with chromatic vertical neon reflections",
+        "Central Plaza spire, HKCEC gull-wing, Cheung Kong & HSBC skyline silhouettes",
+        "2 diagonal emerald-cyan sky laser beams with soft alpha fade"
       ]
     }
   ]
