@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HK Night Racer — GLB Asset QC Viewer (Model Viewer v4 + AgX)</title>
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #101726;
+      --border: #24324d;
+      --text: #e6eefc;
+      --muted: #8ea1c4;
+      --accent: #24c8ff;
+      --pass: #22e58b;
+      --warn: #ffb838;
+      --fail: #ff3b52;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      overflow: hidden;
+    }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    h1 { font-size: 16px; letter-spacing: 0.02em; color: #fff; }
+    .subtitle { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .card {
+      background: rgba(7, 11, 20, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card h2 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+    }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    button, .file-label {
+      background: #18233a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      text-align: center;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    button:hover, .file-label:hover { border-color: var(--accent); background: #1e2d4a; }
+    button.active { border-color: var(--accent); background: #12314f; color: #fff; }
+    input[type="file"] { display: none; }
+    label.ctrl {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      gap: 8px;
+    }
+    input[type="range"] { width: 140px; accent-color: var(--accent); }
+    .kv {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      border-bottom: 1px solid rgba(36, 50, 77, 0.45);
+      padding-bottom: 4px;
+    }
+    .kv span:first-child { color: var(--muted); }
+    .kv span:last-child { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: ui-monospace, monospace;
+    }
+    .pass { background: rgba(34, 229, 139, 0.15); color: var(--pass); }
+    .fail { background: rgba(255, 59, 82, 0.18); color: var(--fail); }
+    .warn { background: rgba(255, 184, 56, 0.18); color: var(--warn); }
+    .node-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    main {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at 50% 30%, #152238 0%, #050810 78%);
+    }
+    model-viewer {
+      width: 100%;
+      height: 100%;
+      --poster-color: transparent;
+    }
+    .drop-hint {
+      position: absolute;
+      bottom: 14px;
+      right: 16px;
+      background: rgba(16, 23, 38, 0.85);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 11px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .status-banner {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      background: rgba(16, 23, 38, 0.88);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      max-width: 520px;
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div>
+      <h1>HK Night Racer — Asset QC</h1>
+      <div class="subtitle">@google/model-viewer v4 · AgX Tone Mapping</div>
+    </div>
+
+    <div class="card">
+      <h2>1. Load GLB Asset</h2>
+      <div class="btn-row">
+        <button id="btn-hero" class="active" data-src="../assets/raw/hero_car_clean.glb">hero_car_clean.glb</button>
+        <button id="btn-track" data-src="../assets/raw/track_clean.glb">track_clean.glb</button>
+      </div>
+      <label class="file-label" for="file-input">Open Local .GLB / Drag &amp; Drop</label>
+      <input id="file-input" type="file" accept=".glb,.gltf" />
+    </div>
+
+    <div class="card">
+      <h2>2. Camera Presets</h2>
+      <div class="btn-row">
+        <button data-orbit="38deg 78deg 5.6m">11 Studio Front 3/4</button>
+        <button data-orbit="180deg 83deg 4.6m">06/07 Low Rear</button>
+        <button data-orbit="90deg 84deg 5.8m">Side Profile</button>
+        <button data-orbit="0deg 25deg 75m">Track Overview</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3. AgX Exposure &amp; Lighting</h2>
+      <label class="ctrl">
+        <span>Exposure</span>
+        <input id="exposure" type="range" min="0.3" max="2.5" step="0.05" value="1.15" />
+      </label>
+      <label class="ctrl">
+        <span>Shadow Softness</span>
+        <input id="shadow" type="range" min="0" max="1" step="0.05" value="0.65" />
+      </label>
+      <div class="btn-row">
+        <button id="btn-rotate">Toggle Auto-Rotate</button>
+        <button id="btn-env">Toggle Neutral Env</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>4. AGENTS.md Hard-Gate Readout</h2>
+      <div class="kv"><span>Tone Mapping</span><span class="badge pass">agx</span></div>
+      <div class="kv"><span>Bounds (W × H × L)</span><span id="stat-dims">—</span></div>
+      <div class="kv"><span>Ground Flush (Y_min)</span><span id="stat-ymin">—</span></div>
+      <div class="kv"><span>Triangle Count</span><span id="stat-tris">—</span></div>
+      <div class="kv"><span>Hero 5-Part Rig</span><span id="stat-rig">—</span></div>
+      <div id="node-badges" class="node-grid"></div>
+    </div>
+  </aside>
+
+  <main id="drop-zone">
+    <div class="status-banner" id="status-banner">
+      Loading <code>../assets/raw/hero_car_clean.glb</code>... (Run <code>blender --background --python scripts/blender_prep_assets.py</code> locally first or drop a GLB file here)
+    </div>
+
+    <model-viewer
+      id="viewer"
+      src="../assets/raw/hero_car_clean.glb"
+      alt="HK Night Racer GLB QC Preview"
+      tone-mapping="agx"
+      camera-controls
+      touch-action="pan-y"
+      shadow-intensity="0.85"
+      shadow-softness="0.65"
+      exposure="1.15"
+      environment-image="neutral"
+      camera-orbit="38deg 78deg 5.6m"
+      min-camera-orbit="auto auto 1.2m"
+      max-camera-orbit="auto auto 180m"
+    ></model-viewer>
+
+    <div class="drop-hint">Tip: Drag &amp; drop any .glb file onto the viewport · Tone mapping locked to AgX</div>
+  </main>
+
+  <script type="module">
+    const viewer = document.getElementById("viewer");
+    const statusBanner = document.getElementById("status-banner");
+    const statDims = document.getElementById("stat-dims");
+    const statYmin = document.getElementById("stat-ymin");
+    const statTris = document.getElementById("stat-tris");
+    const statRig = document.getElementById("stat-rig");
+    const nodeBadges = document.getElementById("node-badges");
+
+    const REQUIRED_CAR_NODES = ["chassis_body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"];
+    let currentLabel = "hero_car_clean.glb";
+    let neutralEnv = true;
+
+    function loadSrc(url, label) {
+      currentLabel = label;
+      statusBanner.textContent = `Loading ${label}...`;
+      viewer.src = url;
+    }
+
+    document.querySelectorAll("button[data-src]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("button[data-src]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        loadSrc(btn.dataset.src, btn.textContent.trim());
+      });
+    });
+
+    document.querySelectorAll("button[data-orbit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        viewer.cameraOrbit = btn.dataset.orbit;
+        viewer.jumpCameraToGoal();
+      });
+    });
+
+    document.getElementById("exposure").addEventListener("input", (e) => {
+      viewer.exposure = parseFloat(e.target.value);
+    });
+    document.getElementById("shadow").addEventListener("input", (e) => {
+      viewer.shadowSoftness = parseFloat(e.target.value);
+    });
+    document.getElementById("btn-rotate").addEventListener("click", () => {
+      viewer.autoRotate = !viewer.autoRotate;
+    });
+    document.getElementById("btn-env").addEventListener("click", () => {
+      neutralEnv = !neutralEnv;
+      viewer.environmentImage = neutralEnv ? "neutral" : "legacy";
+    });
+
+    document.getElementById("file-input").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      loadSrc(URL.createObjectURL(file), file.name);
+    });
+
+    const dropZone = document.getElementById("drop-zone");
+    dropZone.addEventListener("dragover", (e) => e.preventDefault());
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer?.files?.[0];
+      if (!file) return;
+      loadSrc(URL.createObjectURL(file), file.name);
+    });
+
+    viewer.addEventListener("error", () => {
+      statusBanner.innerHTML =
+        `Could not load <code>${currentLabel}</code>. Run <code>blender --background --python scripts/blender_prep_assets.py</code> locally or drag-and-drop a .glb file.`;
+    });
+
+    viewer.addEventListener("load", () => {
+      const dims = viewer.getDimensions();
+      const center = viewer.getBoundingBoxCenter();
+      const ymin = center.y - dims.y * 0.5;
+      statDims.textContent = `${dims.x.toFixed(2)} × ${dims.y.toFixed(2)} × ${dims.z.toFixed(2)} m`;
+
+      const yPass = Math.abs(ymin) <= 0.02;
+      statYmin.innerHTML = `<span class="badge ${yPass ? "pass" : "warn"}">${ymin.toFixed(4)} m</span>`;
+
+      // Inspect internal Three.js scene graph exposed by model-viewer symbol
+      let totalTris = 0;
+      const foundNames = new Set();
+      const sceneSym = Object.getOwnPropertySymbols(viewer).find((s) => s.description === "scene");
+      const internalScene = sceneSym ? viewer[sceneSym] : null;
+      if (internalScene && typeof internalScene.traverse === "function") {
+        internalScene.traverse((obj) => {
+          if (obj.name) foundNames.add(obj.name);
+          if (obj.isMesh && obj.geometry) {
+            const g = obj.geometry;
+            totalTris += g.index ? g.index.count / 3 : (g.attributes.position?.count || 0) / 3;
+          }
+        });
+      }
+
+      const isHero = currentLabel.toLowerCase().includes("car");
+      if (totalTris > 0) {
+        const triPass = !isHero || totalTris <= 45000;
+        statTris.innerHTML = `<span class="badge ${triPass ? "pass" : "fail"}">${Math.round(totalTris).toLocaleString()}</span>`;
+      } else {
+        statTris.textContent = "N/A";
+      }
+
+      nodeBadges.innerHTML = "";
+      let matched = 0;
+      REQUIRED_CAR_NODES.forEach((n) => {
+        const ok = foundNames.has(n);
+        if (ok) matched++;
+        const span = document.createElement("span");
+        span.className = `badge ${ok ? "pass" : isHero ? "fail" : "warn"}`;
+        span.textContent = n;
+        nodeBadges.appendChild(span);
+      });
+      statRig.innerHTML = isHero
+        ? `<span class="badge ${matched === 5 ? "pass" : "fail"}">${matched}/5</span>`
+        : `<span class="badge warn">Track Mode</span>`;
+
+      statusBanner.textContent = `Loaded ${currentLabel} — AgX active (${dims.x.toFixed(2)}m × ${dims.y.toFixed(2)}m × ${dims.z.toFixed(2)}m)`;
+    });
+  </script>
+</body>
+</html>
