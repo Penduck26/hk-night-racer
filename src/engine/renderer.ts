@@ -1,7 +1,26 @@
 import * as THREE from 'three/webgpu';
-import { pass, clamp, float, vec3, vec4 } from 'three/tsl';
+import {
+  clamp,
+  float,
+  mix,
+  mrt,
+  normalView,
+  output,
+  pass,
+  vec3,
+  vec4,
+} from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import type { ZoneId } from '../world/trackSpline';
+import {
+  DEFAULT_TUNING,
+  resolveQualityPreset,
+  uPomEnabled,
+  type QualityMode,
+  type QualityPreset,
+} from '../core/quality';
 
 export interface EngineRenderContext {
   renderer: THREE.WebGPURenderer;
@@ -11,6 +30,11 @@ export interface EngineRenderContext {
   backendName: 'WebGPU' | 'WebGL2';
   sunLight: THREE.DirectionalLight;
   dynamicLights: THREE.PointLight[];
+  getQualityMode: () => QualityMode;
+  getQualityPreset: () => QualityPreset;
+  setQualityMode: (mode: QualityMode) => QualityPreset;
+  setExposure: (exposure: number) => void;
+  setBloomParams: (threshold: number, strength: number) => void;
   updateLightingForCar: (
     carPos: THREE.Vector3,
     carForward: THREE.Vector3,
@@ -34,9 +58,9 @@ function buildNightSkyEnvironment(renderer: THREE.WebGPURenderer, scene: THREE.S
   const ctx = canvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 0, height);
-  grad.addColorStop(0.0, '#040812');
-  grad.addColorStop(0.42, '#091428');
-  grad.addColorStop(0.52, '#132444');
+  grad.addColorStop(0.0, '#040814');
+  grad.addColorStop(0.4, '#09152b');
+  grad.addColorStop(0.51, '#14274a');
   grad.addColorStop(0.62, '#0a1222');
   grad.addColorStop(1.0, '#04060b');
   ctx.fillStyle = grad;
@@ -44,10 +68,11 @@ function buildNightSkyEnvironment(renderer: THREE.WebGPURenderer, scene: THREE.S
 
   // Urban Hong Kong skyline ambient glow domes (cyan, amber, magenta, electric blue)
   const glows: Array<[number, number, number, string]> = [
-    [width * 0.2, height * 0.5, 90, 'rgba(36, 200, 255, 0.28)'],
-    [width * 0.5, height * 0.51, 110, 'rgba(255, 168, 64, 0.24)'],
-    [width * 0.78, height * 0.5, 85, 'rgba(255, 42, 128, 0.22)'],
-    [width * 0.35, height * 0.49, 75, 'rgba(26, 107, 255, 0.28)'],
+    [width * 0.18, height * 0.5, 96, 'rgba(36, 200, 255, 0.34)'],
+    [width * 0.48, height * 0.51, 118, 'rgba(255, 168, 64, 0.28)'],
+    [width * 0.78, height * 0.5, 92, 'rgba(255, 42, 128, 0.26)'],
+    [width * 0.34, height * 0.49, 82, 'rgba(26, 107, 255, 0.32)'],
+    [width * 0.64, height * 0.48, 70, 'rgba(40, 255, 184, 0.18)'],
   ];
   for (const [gx, gy, gr, col] of glows) {
     const rg = ctx.createRadialGradient(gx, gy, 2, gx, gy, gr);
@@ -66,13 +91,14 @@ function buildNightSkyEnvironment(renderer: THREE.WebGPURenderer, scene: THREE.S
   const envRT = pmrem.fromEquirectangular(envTex);
   scene.environment = envRT.texture;
   scene.background = envTex;
-  scene.environmentIntensity = 0.85;
+  scene.environmentIntensity = 0.88;
   pmrem.dispose();
 }
 
-export async function createWebGPUEngine(canvas: HTMLCanvasElement): Promise<EngineRenderContext> {
-  const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.6);
-
+export async function createWebGPUEngine(
+  canvas: HTMLCanvasElement,
+  initialQualityMode: QualityMode = 'auto'
+): Promise<EngineRenderContext> {
   let backendName: 'WebGPU' | 'WebGL2' = 'WebGPU';
   let renderer = new THREE.WebGPURenderer({
     canvas,
@@ -96,17 +122,23 @@ export async function createWebGPUEngine(canvas: HTMLCanvasElement): Promise<Eng
     backendName = 'WebGL2';
   }
 
-  renderer.setPixelRatio(pixelRatio);
+  let qualityMode: QualityMode = initialQualityMode;
+  let currentPreset: QualityPreset = resolveQualityPreset(qualityMode, backendName);
+  let baseBloomThreshold = DEFAULT_TUNING.bloomThreshold;
+  let baseBloomStrength = DEFAULT_TUNING.bloomStrength;
+
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, currentPreset.maxPixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  // Restrained cinematic grading: AgX Tone Mapping with exposure ~1.05
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = DEFAULT_TUNING.exposure;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  // Manual RAF loop must reset per-frame renderer.info metrics explicitly
+  // Manual RAF loop resets per-frame renderer.info metrics explicitly
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x071020, 0.0022);
+  scene.fog = new THREE.FogExp2(0x071020, 0.0021);
 
   const camera = new THREE.PerspectiveCamera(
     52,
@@ -131,10 +163,9 @@ export async function createWebGPUEngine(canvas: HTMLCanvasElement): Promise<Eng
   scene.add(hemi);
 
   // 1 tight-frustum (72m x 72m) shadow DirectionalLight tracking the hero car
-  const sunLight = new THREE.DirectionalLight(0xa8c8ff, 1.15);
+  const sunLight = new THREE.DirectionalLight(0xa8c8ff, 0.68);
   sunLight.castShadow = true;
-  const shadowSize = backendName === 'WebGPU' ? 2048 : 1024;
-  sunLight.shadow.mapSize.set(shadowSize, shadowSize);
+  sunLight.shadow.mapSize.set(currentPreset.shadowMapSize, currentPreset.shadowMapSize);
   sunLight.shadow.camera.near = 2;
   sunLight.shadow.camera.far = 140;
   sunLight.shadow.camera.left = -36;
@@ -146,17 +177,17 @@ export async function createWebGPUEngine(canvas: HTMLCanvasElement): Promise<Eng
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  // Strictly <= 6 dynamic PointLights (5 total):
+  // Strictly <= 6 dynamic PointLights (5 total), physically attenuated to prevent roof/wing specular bloom blowout:
   // [0] Hero headlight forward pool (cool-white)
   // [1] Hero taillight rear wet-road glow (crimson, intensifies on brake)
   // [2] Overhead streetlamp / tunnel sodium-or-LED pool ahead of car
   // [3] Zone accent left pool (neon / Hysan / BOC)
   // [4] Zone accent right pool (warm storefront / sodium)
-  const headLightPool = new THREE.PointLight(0xeef6ff, 18, 34, 1.6);
-  const tailLightPool = new THREE.PointLight(0xff1828, 7, 14, 1.8);
-  const overheadPool = new THREE.PointLight(0xffb454, 24, 38, 1.5);
-  const zoneAccentL = new THREE.PointLight(0x28c8ff, 18, 36, 1.5);
-  const zoneAccentR = new THREE.PointLight(0xff7838, 16, 36, 1.5);
+  const headLightPool = new THREE.PointLight(0xdcecff, 8.5, 32, 2.0);
+  const tailLightPool = new THREE.PointLight(0xe60c1c, 4.2, 12, 2.0);
+  const overheadPool = new THREE.PointLight(0xffb454, 10.5, 38, 2.0);
+  const zoneAccentL = new THREE.PointLight(0x28c8ff, 9.5, 36, 2.0);
+  const zoneAccentR = new THREE.PointLight(0xff7838, 8.5, 36, 2.0);
 
   const dynamicLights: THREE.PointLight[] = [
     headLightPool,
@@ -170,15 +201,139 @@ export async function createWebGPUEngine(canvas: HTMLCanvasElement): Promise<Eng
     scene.add(pl);
   }
 
-  // Modern Three.js r185+ RenderPipeline with AgX + subtle NaN-clamped TSL bloom
+  // Modern Three.js r185+ RenderPipeline:
+  // - WebGPU Desktop High: MRT Normal pre-pass -> GTAO + spatial Denoise -> selective Filmic Bloom
+  // - WebGL2 / Balanced / Mobile: Clean single pass -> restrained Filmic Bloom (threshold >= 1.15, strength 0.25-0.32)
   const renderPipeline = new THREE.RenderPipeline(renderer);
-  const scenePass = pass(scene, camera);
-  const sceneColor = scenePass.getTextureNode('output');
-  // NaN / Inf guard (VFX Iron Law #3): clamp radiance before bloom pyramid
-  const safeRgb = clamp(sceneColor.rgb, float(0.0), float(12.0));
-  const safeScene = vec4(safeRgb, sceneColor.a);
-  const bloomPass = bloom(safeScene, 0.22, 0.35, 0.92);
-  renderPipeline.outputNode = vec4(clamp(safeRgb.add(bloomPass.rgb), vec3(0.0), vec3(16.0)), float(1.0));
+  let activeBloomNode: ReturnType<typeof bloom> | null = null;
+  let pipelineUsesGtao = false;
+
+  const rebuildPostPipeline = (enableGtao: boolean): void => {
+    const scenePass = pass(scene, camera);
+
+    if (enableGtao && backendName === 'WebGPU') {
+      try {
+        scenePass.setMRT(
+          mrt({
+            output,
+            normal: normalView,
+          })
+        );
+        const sceneColor = scenePass.getTextureNode('output');
+        const sceneNormal = scenePass.getTextureNode('normal');
+        const sceneDepth = scenePass.getTextureNode('depth');
+
+        const aoPass = ao(sceneDepth, sceneNormal, camera);
+        aoPass.resolutionScale = 0.5;
+        aoPass.radius.value = 0.55;
+        aoPass.distanceExponent.value = 1.6;
+        aoPass.thickness.value = 1.2;
+        aoPass.scale.value = 1.15;
+
+        const denoisePass = denoise(aoPass.getTextureNode(), sceneDepth, sceneNormal, camera);
+        denoisePass.radius.value = 4;
+        denoisePass.lumaPhi.value = 5;
+        denoisePass.depthPhi.value = 4;
+        denoisePass.normalPhi.value = 4;
+
+        // NaN/Inf guard (VFX Iron Law #3): clamp scene radiance & AO factor cleanly
+        const safeRgb = clamp(sceneColor.rgb, float(0.0), float(64.0));
+        const denoiseTex = (denoisePass as unknown as { getTextureNode?: () => ReturnType<typeof vec4> }).getTextureNode?.() ?? (denoisePass as unknown as ReturnType<typeof vec4>);
+        const aoFactor = mix(float(1.0), clamp(denoiseTex.r, float(0.45), float(1.0)), float(0.62));
+        const litRgb = clamp(safeRgb.mul(aoFactor), vec3(0.0), vec3(64.0));
+        const safeScene = vec4(litRgb, float(1.0));
+
+        const effThreshold = Math.max(1.15, baseBloomThreshold);
+        const effStrength = baseBloomStrength * currentPreset.bloomStrengthScale;
+        const bloomNode = bloom(safeScene, effStrength, 0.42, effThreshold);
+        activeBloomNode = bloomNode;
+
+        const safeBloom = clamp(bloomNode.rgb, vec3(0.0), vec3(16.0));
+        renderPipeline.outputNode = vec4(
+          clamp(litRgb.add(safeBloom), vec3(0.0), vec3(64.0)),
+          float(1.0)
+        );
+        renderPipeline.needsUpdate = true;
+        pipelineUsesGtao = true;
+        return;
+      } catch (err) {
+        console.warn('[HK Night Racer] GTAO MRT fallback to single-pass Filmic Bloom:', err);
+      }
+    }
+
+    // Standard / WebGL2 / Mobile clean Filmic Bloom path (zero MRT overhead, crisp contrast)
+    const sceneColor = scenePass.getTextureNode('output');
+    const safeRgb = clamp(sceneColor.rgb, float(0.0), float(64.0));
+    const safeScene = vec4(safeRgb, float(1.0));
+    const effThreshold = Math.max(1.15, baseBloomThreshold);
+    const effStrength = baseBloomStrength * currentPreset.bloomStrengthScale;
+    const bloomNode = bloom(safeScene, effStrength, 0.40, effThreshold);
+    activeBloomNode = bloomNode;
+
+    const safeBloom = clamp(bloomNode.rgb, vec3(0.0), vec3(16.0));
+    renderPipeline.outputNode = vec4(
+      clamp(safeRgb.add(safeBloom), vec3(0.0), vec3(64.0)),
+      float(1.0)
+    );
+    renderPipeline.needsUpdate = true;
+    pipelineUsesGtao = false;
+  };
+
+  const applyPresetToRenderer = (preset: QualityPreset, forceRebuild = false): void => {
+    currentPreset = preset;
+    uPomEnabled.value = preset.enablePom ? 1.0 : 0.0;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio);
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+
+    if (
+      sunLight.shadow.mapSize.x !== preset.shadowMapSize ||
+      sunLight.shadow.mapSize.y !== preset.shadowMapSize
+    ) {
+      sunLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+      if (sunLight.shadow.map) {
+        sunLight.shadow.map.dispose();
+        sunLight.shadow.map = null;
+      }
+      sunLight.shadow.needsUpdate = true;
+    }
+
+    if (forceRebuild || pipelineUsesGtao !== preset.enableGtao || !activeBloomNode) {
+      rebuildPostPipeline(preset.enableGtao);
+    } else if (activeBloomNode) {
+      activeBloomNode.threshold.value = Math.max(1.15, baseBloomThreshold);
+      activeBloomNode.strength.value = baseBloomStrength * preset.bloomStrengthScale;
+    }
+  };
+
+  applyPresetToRenderer(currentPreset, true);
+
+  const setQualityMode = (mode: QualityMode): QualityPreset => {
+    qualityMode = mode;
+    const resolved = resolveQualityPreset(mode, backendName);
+    applyPresetToRenderer(resolved, false);
+    return resolved;
+  };
+
+  const setExposure = (exposure: number): void => {
+    if (Number.isFinite(exposure)) {
+      renderer.toneMappingExposure = Math.min(2.2, Math.max(0.5, exposure));
+    }
+  };
+
+  const setBloomParams = (threshold: number, strength: number): void => {
+    if (Number.isFinite(threshold)) {
+      baseBloomThreshold = Math.max(1.15, Math.min(3.0, threshold));
+    }
+    if (Number.isFinite(strength)) {
+      baseBloomStrength = Math.max(0.0, Math.min(0.8, strength));
+    }
+    if (activeBloomNode) {
+      activeBloomNode.threshold.value = baseBloomThreshold;
+      activeBloomNode.strength.value = baseBloomStrength * currentPreset.bloomStrengthScale;
+    }
+  };
 
   const updateLightingForCar = (
     carPos: THREE.Vector3,
@@ -191,71 +346,71 @@ export async function createWebGPUEngine(canvas: HTMLCanvasElement): Promise<Eng
     sunLight.position.set(carPos.x + 26, carPos.y + 44, carPos.z - 22);
     sunLight.target.updateMatrixWorld();
 
-    // Car headlights pool (11m ahead)
+    // Car headlights pool (10.5m ahead)
     headLightPool.position.set(
       carPos.x + carForward.x * 10.5,
       carPos.y + 1.1,
       carPos.z + carForward.z * 10.5
     );
 
-    // Car taillight pool (2.9m behind rear bumper)
+    // Car taillight pool (2.9m behind rear bumper) — controlled deep crimson so rear wing never blows out
     tailLightPool.position.set(
       carPos.x - carForward.x * 2.9,
-      carPos.y + 0.72,
+      carPos.y + 0.58,
       carPos.z - carForward.z * 2.9
     );
-    tailLightPool.intensity = 6.5 + braking * 11.0;
+    tailLightPool.intensity = 3.8 + braking * 4.5;
 
     // Right vector in XZ plane: cross(forward, up)
     const rx = -carForward.z;
     const rz = carForward.x;
 
-    // Overhead pool 14m ahead
+    // Overhead pool 16m ahead & 7.2m high so it illuminates road ahead without blinding roof/wing specular
     overheadPool.position.set(
-      carPos.x + carForward.x * 14.0,
-      carPos.y + 5.3,
-      carPos.z + carForward.z * 14.0
+      carPos.x + carForward.x * 16.0,
+      carPos.y + 7.2,
+      carPos.z + carForward.z * 16.0
     );
 
     zoneAccentL.position.set(
-      carPos.x + carForward.x * 18.0 - rx * 7.5,
-      carPos.y + 4.4,
-      carPos.z + carForward.z * 18.0 - rz * 7.5
+      carPos.x + carForward.x * 19.0 - rx * 8.2,
+      carPos.y + 5.0,
+      carPos.z + carForward.z * 19.0 - rz * 8.2
     );
     zoneAccentR.position.set(
-      carPos.x + carForward.x * 18.0 + rx * 7.5,
-      carPos.y + 4.4,
-      carPos.z + carForward.z * 18.0 + rz * 7.5
+      carPos.x + carForward.x * 19.0 + rx * 8.2,
+      carPos.y + 5.0,
+      carPos.z + carForward.z * 19.0 + rz * 8.2
     );
 
     if (zone === 'zone1_tunnel') {
       overheadPool.color.setHex(0xeef6ff);
-      overheadPool.intensity = 30;
+      overheadPool.intensity = 11.5;
       zoneAccentL.color.setHex(0xd8ecff);
-      zoneAccentL.intensity = 16;
+      zoneAccentL.intensity = 7.5;
       zoneAccentR.color.setHex(0xffe0b0);
-      zoneAccentR.intensity = 14;
+      zoneAccentR.intensity = 7.0;
     } else if (zone === 'zone2_central') {
       overheadPool.color.setHex(0xffb454);
-      overheadPool.intensity = 26;
+      overheadPool.intensity = 11.0;
       zoneAccentL.color.setHex(0x28c8ff);
-      zoneAccentL.intensity = 18;
+      zoneAccentL.intensity = 9.0;
       zoneAccentR.color.setHex(0xff9d40);
-      zoneAccentR.intensity = 18;
+      zoneAccentR.intensity = 9.0;
     } else if (zone === 'zone3_causeway_bay') {
       overheadPool.color.setHex(0xffb648);
-      overheadPool.intensity = 22;
+      overheadPool.intensity = 10.0;
       zoneAccentL.color.setHex(0x1c7bff);
-      zoneAccentL.intensity = 28;
+      zoneAccentL.intensity = 12.5;
       zoneAccentR.color.setHex(0xff2850);
-      zoneAccentR.intensity = 24;
+      zoneAccentR.intensity = 11.0;
     } else {
       overheadPool.color.setHex(0xffb858);
-      overheadPool.intensity = 20;
+      overheadPool.intensity = 9.5;
       zoneAccentL.color.setHex(0x28ffb8);
-      zoneAccentL.intensity = 16;
+      zoneAccentL.intensity = 8.5;
       zoneAccentR.color.setHex(0x3898ff);
-      zoneAccentR.intensity = 16;
+      zoneAccentR.intensity = 8.5;
     }
   };
 
@@ -264,7 +419,14 @@ export async function createWebGPUEngine(canvas: HTMLCanvasElement): Promise<Eng
     const h = Math.max(1, window.innerHeight);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+    if (qualityMode === 'auto') {
+      const next = resolveQualityPreset('auto', backendName);
+      if (next.tier !== currentPreset.tier) {
+        applyPresetToRenderer(next, false);
+        return;
+      }
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, currentPreset.maxPixelRatio));
     renderer.setSize(w, h, false);
   };
 
@@ -281,6 +443,11 @@ export async function createWebGPUEngine(canvas: HTMLCanvasElement): Promise<Eng
     backendName,
     sunLight,
     dynamicLights,
+    getQualityMode: () => qualityMode,
+    getQualityPreset: () => currentPreset,
+    setQualityMode,
+    setExposure,
+    setBloomParams,
     updateLightingForCar,
     resize,
     render,

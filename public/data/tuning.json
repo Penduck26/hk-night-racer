@@ -1,0 +1,10 @@
+{
+  "exposure": 1.05,
+  "uWetness": 0.82,
+  "bloomThreshold": 1.2,
+  "bloomStrength": 0.28,
+  "suspensionStiffness": 38,
+  "frontFrictionSlip": 2.4,
+  "rearFrictionSlip": 1.85,
+  "cameraDistance": 4.65
+}

@@ -2,19 +2,35 @@ import layoutJson from '../data/layout.json';
 import type { LayoutConfig } from './core/layoutTypes';
 import { SeededRNG } from './core/rng';
 import { SimulationClock } from './core/clock';
+import {
+  loadTuningJson,
+  uCarBraking,
+  uCarForward,
+  uCarPos,
+  uWetness,
+  type QualityMode,
+  type TuningParams,
+} from './core/quality';
 import { createWebGPUEngine } from './engine/renderer';
 import { TrackSpline, type TrackProjection } from './world/trackSpline';
 import { loadAllModels } from './world/assets';
 import { buildInstancedCorridor } from './world/instancedProps';
 import { buildHongKongDecals } from './world/hkDecals';
+import { buildWetAsphaltRibbon } from './lookdev/wetAsphalt';
+import { upgradeHeroCarLookDev } from './lookdev/heroCarMaterials';
+import { buildZone2StonewallPom } from './lookdev/stonewallPom';
+import { buildSoftLightHaze } from './lookdev/lightHaze';
+import { NightRacerVfxSystem } from './vfx/vfxSystem';
 import { InputController, type DriveInputState } from './controls/input';
 import { FIXED_DT, VehiclePhysicsWorld } from './physics/vehiclePhysics';
 import { ChaseCameraController } from './camera/chaseCamera';
 import { EngineAudioSystem } from './audio/engineAudio';
 import { RaceHud, type HudTelemetry } from './ui/hud';
 import { installTestHooks } from './debug/testHooks';
+import { maybeMountTuningPanel } from './debug/tuningPanel';
 
 const HITSTOP_DURATION_SEC = 0.04; // 40ms collision micro-hitstop
+const QUALITY_CYCLE: QualityMode[] = ['auto', 'high', 'med', 'low'];
 
 function showFatalLoadingError(stage: string, err: unknown): void {
   const detail =
@@ -58,12 +74,15 @@ async function bootstrap(): Promise<void> {
   const spline = new TrackSpline(layout);
   const hud = new RaceHud(layout, spline);
 
-  activeStage = 'WebGPU / WebGL2 Renderer Init';
+  activeStage = 'Tuning & Renderer Init';
   hud.setLoading(15, 'Initializing Three.js WebGPU / AgX RenderPipeline...');
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
-  const engine = await createWebGPUEngine(canvas);
+  const [engine, tuning] = await Promise.all([
+    createWebGPUEngine(canvas, 'auto'),
+    loadTuningJson(),
+  ]);
 
-  activeStage = 'Draco / WebP GLB Models';
+  activeStage = 'GLB Models';
   const { track: trackAsset, heroCar: heroCarAsset } = await loadAllModels((pct, msg) => {
     hud.setLoading(pct, msg);
   });
@@ -71,11 +90,21 @@ async function bootstrap(): Promise<void> {
   engine.scene.add(heroCarAsset.root);
 
   activeStage = 'Instanced Corridor & HK Decals';
-  hud.setLoading(66, 'Building GPU InstancedMesh corridor & 4-zone HK decals...');
+  hud.setLoading(64, 'Building GPU InstancedMesh corridor & 4-zone HK decals...');
   const instancedCorridor = buildInstancedCorridor(engine.scene, layout, spline, rng);
   const hkDecals = buildHongKongDecals(engine.scene, layout, spline, rng);
   clock.register(instancedCorridor.skyLasers);
   clock.register(hkDecals.animated);
+
+  activeStage = 'Rainy-Night LookDev & AAA VFX';
+  hud.setLoading(74, 'Compiling wet-asphalt TSL, granite POM, hero paint & rain VFX...');
+  buildWetAsphaltRibbon(engine.scene, spline);
+  upgradeHeroCarLookDev(heroCarAsset);
+  buildZone2StonewallPom(engine.scene, layout, spline, rng);
+  buildSoftLightHaze(engine.scene, layout, spline);
+
+  const vfx = new NightRacerVfxSystem(engine.scene, rng);
+  clock.register(vfx);
 
   activeStage = 'Rapier3D 60Hz Vehicle Physics';
   hud.setLoading(84, 'Running 60-step Rapier 4-wheel silent pre-settle...');
@@ -91,6 +120,39 @@ async function bootstrap(): Promise<void> {
   const input = new InputController({
     onUserInteract: () => audio.unlock(),
     onMuteToggle: () => audio.toggleMute(),
+  });
+
+  // Apply data/tuning.json parameters cleanly across LookDev, Post, Physics & Camera
+  const applyTuningParams = (p: TuningParams): void => {
+    engine.setExposure(p.exposure);
+    uWetness.value = p.uWetness;
+    engine.setBloomParams(p.bloomThreshold, p.bloomStrength);
+    physics.applyTuning(p.suspensionStiffness, p.frontFrictionSlip, p.rearFrictionSlip);
+    chaseCamera.setBaseFollowDistance(p.cameraDistance);
+  };
+  applyTuningParams(tuning);
+
+  // Sync adaptive 3-tier quality preset (Desktop High / Balanced / Mobile) to VFX + HUD button
+  const syncQualityUi = (): void => {
+    const mode = engine.getQualityMode();
+    const preset = engine.getQualityPreset();
+    vfx.applyQualityPreset(preset);
+    const label = mode === 'auto' ? `AUTO · ${preset.label}` : preset.label;
+    hud.setQualityLabel(label);
+  };
+  syncQualityUi();
+
+  hud.bindQualityToggle(() => {
+    audio.unlock();
+    const curIdx = QUALITY_CYCLE.indexOf(engine.getQualityMode());
+    const nextMode = QUALITY_CYCLE[(curIdx + 1) % QUALITY_CYCLE.length];
+    engine.setQualityMode(nextMode);
+    syncQualityUi();
+  });
+
+  // Optional ?debug=1 live Tweakpane panel
+  void maybeMountTuningPanel(tuning, {
+    onChange: (next) => applyTuningParams(next),
   });
 
   // Pre-allocated scratch structs for zero-GC per-frame update loop (AGENTS.md §1.3 Law #4)
@@ -144,9 +206,12 @@ async function bootstrap(): Promise<void> {
   let smoothedFps = 60;
   let lastNow = performance.now();
 
-  // Initial Frame 0 projection, lighting & camera alignment
+  // Initial Frame 0 projection, lighting, shared LookDev uniforms & camera alignment
   spline.project(physics.telemetry.position.x, physics.telemetry.position.z, projScratch);
   prevProgress = projScratch.progress;
+  uCarPos.value.copy(physics.telemetry.position);
+  uCarForward.value.copy(physics.telemetry.forward);
+  uCarBraking.value = 0;
   engine.updateLightingForCar(
     physics.telemetry.position,
     physics.telemetry.forward,
@@ -154,6 +219,7 @@ async function bootstrap(): Promise<void> {
     0
   );
   chaseCamera.update(FIXED_DT, physics.telemetry, physics, clock.time);
+  vfx.update(FIXED_DT, physics.telemetry, projScratch, engine.camera);
 
   const stepSimulation = (dt: number): void => {
     const clampedDt = Math.min(0.1, Math.max(0, dt));
@@ -188,6 +254,11 @@ async function bootstrap(): Promise<void> {
     const t = physics.telemetry;
     spline.project(t.position.x, t.position.z, projScratch);
 
+    // Sync zero-allocation LookDev shader uniforms
+    uCarPos.value.copy(t.position);
+    uCarForward.value.copy(t.forward);
+    uCarBraking.value = t.braking;
+
     if (projScratch.progress > 0.42 && projScratch.progress < 0.68) {
       passedMidpoint = true;
     }
@@ -210,6 +281,7 @@ async function bootstrap(): Promise<void> {
 
     engine.updateLightingForCar(t.position, t.forward, projScratch.zone, t.braking);
     chaseCamera.update(clampedDt, t, physics, clock.time);
+    vfx.update(clampedDt, t, projScratch, engine.camera);
     audio.update(
       clampedDt,
       t.rpmRatio,
@@ -246,12 +318,17 @@ async function bootstrap(): Promise<void> {
     engine,
     heroCarTris: heroCarAsset.triangleCount,
     trackTris: trackAsset.triangleCount,
+    getVfxDrawCalls: () => vfx.drawCallCount,
+    onDriftBurstVfx: () => vfx.triggerBackfire(),
     getProjection: () => projScratch,
     getFps: () => smoothedFps,
     stepManualFrame: (dt: number) => stepSimulation(dt),
   });
 
-  window.addEventListener('resize', () => engine.resize());
+  window.addEventListener('resize', () => {
+    engine.resize();
+    syncQualityUi();
+  });
 
   activeStage = 'Initial Frame Render';
   hud.setLoading(96, `Compiling ${engine.backendName} shaders for first frame...`);

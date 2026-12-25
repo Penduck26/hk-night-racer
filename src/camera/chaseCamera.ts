@@ -13,6 +13,7 @@ export class ChaseCameraController {
 
   private initialized = false;
   private currentFov = 52;
+  private baseFollowDist = 4.65;
   private shakeTimer = 0;
   private shakeStrength = 0;
 
@@ -21,6 +22,12 @@ export class ChaseCameraController {
 
   constructor(camera: THREE.PerspectiveCamera) {
     this.camera = camera;
+  }
+
+  setBaseFollowDistance(dist: number): void {
+    if (Number.isFinite(dist)) {
+      this.baseFollowDist = Math.min(7.5, Math.max(3.0, dist));
+    }
   }
 
   triggerImpactShake(intensity: number): void {
@@ -65,9 +72,16 @@ export class ChaseCameraController {
     const fwd = telemetry.forward;
     const speedNorm = Math.min(1, telemetry.speedKmh / 205);
 
+    // Portrait mobile framing automatically widens FOV and pulls slightly back so the supercar & 3-lane road never feel cropped
+    const aspect = this.camera.aspect || 1.77;
+    const isPortrait = aspect < 1.0;
+    const portraitDistBoost = isPortrait ? 1.15 : 0.0;
+    const portraitHeightBoost = isPortrait ? 0.28 : 0.0;
+    const portraitFovBoost = isPortrait ? Math.min(15, (1.0 - aspect) * 26) : 0.0;
+
     // refs/06 & refs/07 low-angle widebody rear framing (~1.32m height, ~4.65m behind car)
-    const followDist = 4.65 + speedNorm * 0.45;
-    const followHeight = 1.32 + speedNorm * 0.12;
+    const followDist = this.baseFollowDist + portraitDistBoost + speedNorm * 0.45;
+    const followHeight = 1.32 + portraitHeightBoost + speedNorm * 0.12;
 
     this.desiredPos.set(
       pos.x - fwd.x * followDist,
@@ -149,8 +163,8 @@ export class ChaseCameraController {
     this.camera.up.copy(this.up);
     this.camera.lookAt(this.currentLook);
 
-    // Acceleration FOV sweep: 52° -> 66°
-    const targetFov = 52 + speedNorm * 14;
+    // Acceleration FOV sweep: 52° -> 66° (+ automatic portrait boost)
+    const targetFov = 52 + portraitFovBoost + speedNorm * 14;
     const fovLerp = 1 - Math.exp(-6.5 * dt);
     const nextFov = this.currentFov + (targetFov - this.currentFov) * fovLerp;
     if (Math.abs(nextFov - this.currentFov) > 0.01) {

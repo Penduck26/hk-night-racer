@@ -1,0 +1,609 @@
+{
+  "baseUrl": "http://127.0.0.1:5173",
+  "timestamp": "2026-12-25T13:35:24Z",
+  "runId": "hk-night-racer-mB-20260852",
+  "artifactDir": "qa/artifacts/hk-night-racer-mB-20260852",
+  "desktop_1280x720": {
+    "initialMetrics": {
+      "runId": "hk-night-racer-mB-20260852",
+      "seed": 20260852,
+      "backend": "WebGL2",
+      "qualityMode": "auto",
+      "qualityTier": "med",
+      "vfxDrawCalls": 6,
+      "elapsed": 0.1,
+      "fps": 60,
+      "drawCalls": 67,
+      "triangles": 54345,
+      "pointLightCount": 5,
+      "heroCarTris": 6608,
+      "trackTris": 17714,
+      "speedKmh": 0,
+      "zone": "zone1_tunnel",
+      "inTunnel": false,
+      "carPos": [
+        216.8,
+        0.38,
+        -56
+      ],
+      "drifting": false
+    },
+    "staticShots": {
+      "gameplay_pov": {
+        "file": "gameplay_pov.png",
+        "metrics": {
+          "runId": "hk-night-racer-mB-20260852",
+          "seed": 20260852,
+          "backend": "WebGL2",
+          "qualityMode": "auto",
+          "qualityTier": "med",
+          "vfxDrawCalls": 6,
+          "elapsed": 0.5,
+          "fps": 50.9,
+          "drawCalls": 68,
+          "triangles": 54347,
+          "pointLightCount": 5,
+          "heroCarTris": 6608,
+          "trackTris": 17714,
+          "speedKmh": 0,
+          "zone": "zone1_tunnel",
+          "inTunnel": false,
+          "carPos": [
+            216.8,
+            0.38,
+            -56
+          ],
+          "drifting": false
+        },
+        "luma": {
+          "meanLuma": 45.59,
+          "maxLuma": 242.17,
+          "nonBlackRatio": 0.9128,
+          "blownWhiteRatio": 0.0,
+          "passNotBlack": true
+        }
+      },
+      "overview_3_4": {
+        "file": "overview_3_4.png",
+        "metrics": {
+          "runId": "hk-night-racer-mB-20260852",
+          "seed": 20260852,
+          "backend": "WebGL2",
+          "qualityMode": "auto",
+          "qualityTier": "med",
+          "vfxDrawCalls": 6,
+          "elapsed": 1.483,
+          "fps": 51.4,
+          "drawCalls": 1,
+          "triangles": 1,
+          "pointLightCount": 5,
+          "heroCarTris": 6608,
+          "trackTris": 17714,
+          "speedKmh": 0,
+          "zone": "zone1_tunnel",
+          "inTunnel": false,
+          "carPos": [
+            216.8,
+            0.38,
+            -56
+          ],
+          "drifting": false
+        },
+        "luma": {
+          "meanLuma": 33.24,
+          "maxLuma": 221.14,
+          "nonBlackRatio": 0.7991,
+          "blownWhiteRatio": 0.0,
+          "passNotBlack": true
+        }
+      },
+      "hero_closeup": {
+        "file": "hero_closeup.png",
+        "metrics": {
+          "runId": "hk-night-racer-mB-20260852",
+          "seed": 20260852,
+          "backend": "WebGL2",
+          "qualityMode": "auto",
+          "qualityTier": "med",
+          "vfxDrawCalls": 6,
+          "elapsed": 2.917,
+          "fps": 48.6,
+          "drawCalls": 1,
+          "triangles": 1,
+          "pointLightCount": 5,
+          "heroCarTris": 6608,
+          "trackTris": 17714,
+          "speedKmh": 0,
+          "zone": "zone1_tunnel",
+          "inTunnel": false,
+          "carPos": [
+            216.8,
+            0.38,
+            -56
+          ],
+          "drifting": false
+        },
+        "luma": {
+          "meanLuma": 39.26,
+          "maxLuma": 249.93,
+          "nonBlackRatio": 0.8572,
+          "blownWhiteRatio": 0.0003,
+          "passNotBlack": true
+        }
+      },
+      "grazing_wet_reflection": {
+        "file": "grazing_wet_reflection.png",
+        "metrics": {
+          "runId": "hk-night-racer-mB-20260852",
+          "seed": 20260852,
+          "backend": "WebGL2",
+          "qualityMode": "auto",
+          "qualityTier": "med",
+          "vfxDrawCalls": 6,
+          "elapsed": 4.333,
+          "fps": 46.1,
+          "drawCalls": 1,
+          "triangles": 1,
+          "pointLightCount": 5,
+          "heroCarTris": 6608,
+          "trackTris": 17714,
+          "speedKmh": 0,
+          "zone": "zone1_tunnel",
+          "inTunnel": false,
+          "carPos": [
+            216.8,
+            0.38,
+            -56
+          ],
+          "drifting": false
+        },
+        "luma": {
+          "meanLuma": 44.08,
+          "maxLuma": 244.51,
+          "nonBlackRatio": 0.9419,
+          "blownWhiteRatio": 0.0,
+          "passNotBlack": true
+        }
+      },
+      "qa_cam_2_central_stonewall": {
+        "file": "qa_cam_2_central_stonewall.png",
+        "metrics": {
+          "runId": "hk-night-racer-mB-20260852",
+          "seed": 20260852,
+          "backend": "WebGL2",
+          "qualityMode": "auto",
+          "qualityTier": "med",
+          "vfxDrawCalls": 6,
+          "elapsed": 5.967,
+          "fps": 37.3,
+          "drawCalls": 1,
+          "triangles": 1,
+          "pointLightCount": 5,
+          "heroCarTris": 6608,
+          "trackTris": 17714,
+          "speedKmh": 0,
+          "zone": "zone1_tunnel",
+          "inTunnel": false,
+          "carPos": [
+            216.8,
+            0.38,
+            -56
+          ],
+          "drifting": false
+        },
+        "luma": {
+          "meanLuma": 38.03,
+          "maxLuma": 245.39,
+          "nonBlackRatio": 0.8295,
+          "blownWhiteRatio": 0.0,
+          "passNotBlack": true
+        }
+      },
+      "qa_cam_4_harbour_skyline": {
+        "file": "qa_cam_4_harbour_skyline.png",
+        "metrics": {
+          "runId": "hk-night-racer-mB-20260852",
+          "seed": 20260852,
+          "backend": "WebGL2",
+          "qualityMode": "auto",
+          "qualityTier": "med",
+          "vfxDrawCalls": 6,
+          "elapsed": 7.667,
+          "fps": 33,
+          "drawCalls": 1,
+          "triangles": 1,
+          "pointLightCount": 5,
+          "heroCarTris": 6608,
+          "trackTris": 17714,
+          "speedKmh": 0,
+          "zone": "zone1_tunnel",
+          "inTunnel": false,
+          "carPos": [
+            216.8,
+            0.38,
+            -56
+          ],
+          "drifting": false
+        },
+        "luma": {
+          "meanLuma": 60.39,
+          "maxLuma": 229.58,
+          "nonBlackRatio": 0.9199,
+          "blownWhiteRatio": 0.0,
+          "passNotBlack": true
+        }
+      }
+    },
+    "driftBurstMotion": {
+      "motion_01_onset": {
+        "file": "motion_01_onset.png",
+        "metrics": {
+          "runId": "hk-night-racer-mB-20260852",
+          "seed": 20260852,
+          "backend": "WebGL2",
+          "qualityMode": "auto",
+          "qualityTier": "med",
+          "vfxDrawCalls": 6,
+          "elapsed": 9.467,
+          "fps": 25,
+          "drawCalls": 51,
+          "triangles": 45391,
+          "pointLightCount": 5,
+          "heroCarTris": 6608,
+          "trackTris": 17714,
+          "speedKmh": 0,
+          "zone": "zone1_tunnel",
+          "inTunnel": false,
+          "carPos": [
+            216.8,
+            0.38,
+            -56
+          ],
+          "drifting": false
+        },
+        "luma": {
+          "meanLuma": 42.13,
+          "maxLuma": 233.14,
+          "nonBlackRatio": 0.8832,
+          "blownWhiteRatio": 0.0,
+          "passNotBlack": true
+        }
+      },
+      "motion_02_impact": {
+        "file": "motion_02_impact.png",
+        "metrics": {
+          "runId": "hk-night-racer-mB-20260852",
+          "seed": 20260852,
+          "backend": "WebGL2",
+          "qualityMode": "auto",
+          "qualityTier": "med",
+          "vfxDrawCalls": 6,
+          "elapsed": 11.033,
+          "fps": 25.8,
+          "drawCalls": 85,
+          "triangles": 57741,
+          "pointLightCount": 5,
+          "heroCarTris": 6608,
+          "trackTris": 17714,
+          "speedKmh": 34.4,
+          "zone": "zone1_tunnel",
+          "inTunnel": false,
+          "carPos": [
+            223.25,
+            0.38,
+            -16.84
+          ],
+          "drifting": false
+        },
+        "luma": {
+          "meanLuma": 39.21,
+          "maxLuma": 242.07,
+          "nonBlackRatio": 0.9158,
+          "blownWhiteRatio": 0.0,
+          "passNotBlack": true
+        }
+      },
+      "motion_03_aftermath": {
+        "file": "motion_03_aftermath.png",
+        "metrics": {
+          "runId": "hk-night-racer-mB-20260852",
+          "seed": 20260852,
+          "backend": "WebGL2",
+          "qualityMode": "auto",
+          "qualityTier": "med",
+          "vfxDrawCalls": 6,
+          "elapsed": 12.35,
+          "fps": 25.6,
+          "drawCalls": 78,
+          "triangles": 54815,
+          "pointLightCount": 5,
+          "heroCarTris": 6608,
+          "trackTris": 17714,
+          "speedKmh": 0,
+          "zone": "zone1_tunnel",
+          "inTunnel": false,
+          "carPos": [
+            224.9,
+            0.38,
+            -14.52
+          ],
+          "drifting": false
+        },
+        "luma": {
+          "meanLuma": 34.33,
+          "maxLuma": 232.44,
+          "nonBlackRatio": 0.8221,
+          "blownWhiteRatio": 0.0,
+          "passNotBlack": true
+        }
+      }
+    },
+    "qualityToggle": {
+      "before": "AUTO · MED",
+      "after": "HIGH",
+      "changed": true
+    },
+    "debugTweakpane": {
+      "mountedVisible": true,
+      "hasCopyButton": true
+    }
+  },
+  "mobile_landscape_844x390": {
+    "initialMetrics": {
+      "runId": "hk-night-racer-mB-20260852",
+      "seed": 20260852,
+      "backend": "WebGL2",
+      "qualityMode": "auto",
+      "qualityTier": "low",
+      "vfxDrawCalls": 5,
+      "elapsed": 0.1,
+      "fps": 60,
+      "drawCalls": 65,
+      "triangles": 54057,
+      "pointLightCount": 5,
+      "heroCarTris": 6608,
+      "trackTris": 17714,
+      "speedKmh": 0,
+      "zone": "zone1_tunnel",
+      "inTunnel": false,
+      "carPos": [
+        216.8,
+        0.38,
+        -56
+      ],
+      "drifting": false
+    },
+    "afterMultiTouchGasSteer": {
+      "runId": "hk-night-racer-mB-20260852",
+      "seed": 20260852,
+      "backend": "WebGL2",
+      "qualityMode": "auto",
+      "qualityTier": "low",
+      "vfxDrawCalls": 5,
+      "elapsed": 0.8,
+      "fps": 51.5,
+      "drawCalls": 66,
+      "triangles": 54059,
+      "pointLightCount": 5,
+      "heroCarTris": 6608,
+      "trackTris": 17714,
+      "speedKmh": 24.8,
+      "zone": "zone1_tunnel",
+      "inTunnel": false,
+      "carPos": [
+        217.37,
+        0.38,
+        -54.21
+      ],
+      "drifting": false
+    },
+    "speedDeltaKmh": 24.8,
+    "touchControlsVisible": true,
+    "hudLayout": {
+      "boxes": {
+        "topLeft": {
+          "x": 10,
+          "y": 8,
+          "w": 269,
+          "h": 46,
+          "right": 279,
+          "bottom": 54
+        },
+        "topRight": {
+          "x": 696,
+          "y": 8,
+          "w": 138,
+          "h": 135,
+          "right": 834,
+          "bottom": 143
+        },
+        "speedCluster": {
+          "x": 358,
+          "y": 8,
+          "w": 128,
+          "h": 83,
+          "right": 486,
+          "bottom": 91
+        },
+        "steerPad": {
+          "x": 14,
+          "y": 306,
+          "w": 156,
+          "h": 70,
+          "right": 170,
+          "bottom": 376
+        },
+        "touchRight": {
+          "x": 678,
+          "y": 276,
+          "w": 152,
+          "h": 100,
+          "right": 830,
+          "bottom": 376
+        }
+      },
+      "overlaps": [],
+      "carZone": {
+        "x": 287,
+        "y": 164,
+        "right": 557,
+        "bottom": 296
+      },
+      "carOcclusions": []
+    },
+    "screenshot": "mobile_landscape_844x390.png",
+    "luma": {
+      "meanLuma": 38.65,
+      "maxLuma": 255.0,
+      "nonBlackRatio": 0.8892,
+      "blownWhiteRatio": 0.0001,
+      "passNotBlack": true
+    }
+  },
+  "mobile_portrait_390x844": {
+    "initialMetrics": {
+      "runId": "hk-night-racer-mB-20260852",
+      "seed": 20260852,
+      "backend": "WebGL2",
+      "qualityMode": "auto",
+      "qualityTier": "low",
+      "vfxDrawCalls": 5,
+      "elapsed": 0.1,
+      "fps": 60,
+      "drawCalls": 53,
+      "triangles": 47419,
+      "pointLightCount": 5,
+      "heroCarTris": 6608,
+      "trackTris": 17714,
+      "speedKmh": 0,
+      "zone": "zone1_tunnel",
+      "inTunnel": false,
+      "carPos": [
+        216.8,
+        0.38,
+        -56
+      ],
+      "drifting": false
+    },
+    "afterTouchGas": {
+      "runId": "hk-night-racer-mB-20260852",
+      "seed": 20260852,
+      "backend": "WebGL2",
+      "qualityMode": "auto",
+      "qualityTier": "low",
+      "vfxDrawCalls": 5,
+      "elapsed": 0.417,
+      "fps": 51.9,
+      "drawCalls": 63,
+      "triangles": 52943,
+      "pointLightCount": 5,
+      "heroCarTris": 6608,
+      "trackTris": 17714,
+      "speedKmh": 12.7,
+      "zone": "zone1_tunnel",
+      "inTunnel": false,
+      "carPos": [
+        216.84,
+        0.39,
+        -55.58
+      ],
+      "drifting": false
+    },
+    "speedDeltaKmh": 12.7,
+    "touchControlsVisible": true,
+    "portraitToast": {
+      "visibleBeforeDismiss": true,
+      "visibleAfterDismiss": false
+    },
+    "hudLayout": {
+      "boxes": {
+        "topLeft": {
+          "x": 10,
+          "y": 10,
+          "w": 240,
+          "h": 59,
+          "right": 250,
+          "bottom": 69
+        },
+        "topRight": {
+          "x": 250,
+          "y": 10,
+          "w": 130,
+          "h": 130,
+          "right": 380,
+          "bottom": 140
+        },
+        "speedCluster": {
+          "x": 256,
+          "y": 152,
+          "w": 124,
+          "h": 104,
+          "right": 380,
+          "bottom": 256
+        },
+        "steerPad": {
+          "x": 10,
+          "y": 758,
+          "w": 147,
+          "h": 72,
+          "right": 157,
+          "bottom": 830
+        },
+        "touchRight": {
+          "x": 224,
+          "y": 724,
+          "w": 156,
+          "h": 106,
+          "right": 380,
+          "bottom": 830
+        }
+      },
+      "overlaps": [],
+      "carZone": {
+        "x": 133,
+        "y": 354,
+        "right": 257,
+        "bottom": 641
+      },
+      "carOcclusions": []
+    },
+    "screenshot": "mobile_portrait_390x844.png",
+    "luma": {
+      "meanLuma": 47.03,
+      "maxLuma": 255.0,
+      "nonBlackRatio": 0.8689,
+      "blownWhiteRatio": 0.0001,
+      "passNotBlack": true
+    }
+  },
+  "summary": {
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "maxDrawCalls": 85,
+    "mobileMaxDrawCalls": 66,
+    "maxVfxDrawCalls": 6,
+    "gates": {
+      "zeroConsoleErrors": true,
+      "zeroPageErrors": true,
+      "zeroNetwork404s": true,
+      "drawCallsWithin165": true,
+      "mobileDrawCallsWithin100": true,
+      "vfxDrawCallsWithin12": true,
+      "pointLightsWithin6": true,
+      "heroCarTrisWithin45k": true,
+      "allShotsNonBlackNoNaN": true,
+      "driftBurstMoving": true,
+      "mobileLandscapeZeroOverlap": true,
+      "mobileLandscapeCarUnobstructed": true,
+      "mobileLandscapeTouchResponse": true,
+      "mobilePortraitZeroOverlap": true,
+      "mobilePortraitCarUnobstructed": true,
+      "mobilePortraitToastDismissible": true,
+      "mobilePortraitTouchResponse": true,
+      "debugTweakpaneMounted": true,
+      "qualityButtonCycles": true
+    },
+    "allGatesPassed": true
+  }
+}

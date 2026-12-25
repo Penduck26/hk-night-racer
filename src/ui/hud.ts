@@ -49,6 +49,10 @@ export class RaceHud {
   private readonly gearValueEl = document.getElementById('gear-value')!;
   private readonly driftPillEl = document.getElementById('drift-pill')!;
   private readonly backendBadgeEl = document.getElementById('backend-badge')!;
+  private readonly qualityBtnEl = document.getElementById('btn-quality') as HTMLButtonElement | null;
+  private readonly portraitToastEl = document.getElementById('portrait-toast');
+  private readonly portraitDismissBtnEl = document.getElementById('btn-dismiss-portrait');
+  private portraitDismissed = false;
 
   private readonly minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
   private readonly minimapCtx: CanvasRenderingContext2D;
@@ -72,6 +76,39 @@ export class RaceHud {
     this.staticTrackCanvas.width = this.minimapCanvas.width;
     this.staticTrackCanvas.height = this.minimapCanvas.height;
     this.bakeStaticMinimap(spline);
+
+    if (this.portraitDismissBtnEl) {
+      this.portraitDismissBtnEl.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.portraitDismissed = true;
+        this.portraitToastEl?.classList.add('hidden');
+      });
+    }
+    this.updateOrientationHint();
+    window.addEventListener('resize', () => this.updateOrientationHint());
+  }
+
+  bindQualityToggle(onCycle: () => void): void {
+    if (!this.qualityBtnEl) return;
+    this.qualityBtnEl.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      onCycle();
+    });
+  }
+
+  setQualityLabel(modeLabel: string): void {
+    if (this.qualityBtnEl) {
+      this.qualityBtnEl.textContent = modeLabel;
+    }
+  }
+
+  private updateOrientationHint(): void {
+    if (!this.portraitToastEl) return;
+    const isPortrait = window.innerHeight > window.innerWidth && window.innerWidth <= 600;
+    const show = isPortrait && !this.portraitDismissed;
+    this.portraitToastEl.classList.toggle('hidden', !show);
   }
 
   private mapX(wx: number): number {
@@ -148,6 +185,7 @@ export class RaceHud {
     this.backendBadgeEl.textContent = backendName;
     this.hudEl.classList.remove('hidden');
     this.loadingEl.classList.add('fade-out');
+    this.updateOrientationHint();
   }
 
   update(t: HudTelemetry): void {

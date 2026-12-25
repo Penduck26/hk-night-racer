@@ -641,7 +641,7 @@ export function buildHongKongDecals(
   }
 
   // =========================================================================
-  // ZONE 4: Victoria Harbour Animated Chromatic Reflection Water Plane (1 draw call, TSL uElapsed)
+  // ZONE 4: Victoria Harbour Animated Chromatic Reflection Water Plane (refs/10, 1 DC, TSL uElapsed)
   // =========================================================================
   const wp = layout.zones.zone4_harbour_waterfront.water_plane;
   const waterGeo = new THREE.PlaneGeometry(wp.size_m[0], wp.size_m[1], 1, 1);
@@ -651,15 +651,45 @@ export function buildHongKongDecals(
     depthWrite: false,
   });
   const wuv = uv();
-  const waveA = sin(wuv.x.mul(52.0).add(uElapsed.mul(1.1))).mul(0.5).add(0.5);
-  const waveB = sin(wuv.x.mul(31.0).sub(uElapsed.mul(0.85))).mul(0.5).add(0.5);
-  const ripple = sin(wuv.y.mul(95.0).add(uElapsed.mul(2.4))).mul(0.25).add(0.75);
-  const bandCobalt = vec3(0.07, 0.30, 1.0).mul(waveA).mul(0.65);
-  const bandMagenta = vec3(0.90, 0.14, 0.54).mul(waveB).mul(0.42);
-  const bandGold = vec3(1.0, 0.70, 0.22).mul(sin(wuv.x.mul(19.0).add(1.3)).mul(0.5).add(0.5)).mul(0.4);
-  const baseWater = vec3(0.015, 0.035, 0.08);
-  const chroma = clamp(baseWater.add(bandCobalt.add(bandMagenta).add(bandGold).mul(ripple)), vec3(0.0), vec3(2.0));
-  waterMat.colorNode = vec4(chroma, float(0.82));
+  // Fine harbour wind ripples breaking up vertical skyline neon reflection columns
+  const chopA = sin(wuv.y.mul(145.0).add(uElapsed.mul(2.4)).add(sin(wuv.x.mul(36.0)).mul(1.6)));
+  const chopB = sin(wuv.y.mul(260.0).sub(uElapsed.mul(3.2)).add(wuv.x.mul(72.0)));
+  const warpX = chopA.mul(0.0065).add(chopB.mul(0.0028));
+  const rx = wuv.x.add(warpX);
+
+  const rippleMask = clamp(chopA.mul(0.32).add(chopB.mul(0.18)).add(0.68), float(0.18), float(1.15));
+  // Reflections brightest near distant Kowloon/Wan Chai shoreline and gently fading toward seawall
+  const shoreEnvelope = clamp(float(1.0).sub(wuv.y.mul(0.52)), float(0.22), float(1.0));
+
+  // Separated sharp neon reflection columns over deep midnight harbour ink (#040812, refs/10_harbour_skyline.webp)
+  const colCobalt = sin(rx.mul(19.0).add(0.2)).mul(0.5).add(0.5);
+  const colMagenta = sin(rx.mul(17.0).add(2.3)).mul(0.5).add(0.5);
+  const colCrimson = sin(rx.mul(23.0).add(4.1)).mul(0.5).add(0.5);
+  const colEmerald = sin(rx.mul(15.0).add(5.2)).mul(0.5).add(0.5);
+  const colGold = sin(rx.mul(13.0).add(1.1)).mul(0.5).add(0.5);
+
+  const pCobalt = colCobalt.mul(colCobalt).mul(colCobalt).mul(colCobalt);
+  const pMagenta = colMagenta.mul(colMagenta).mul(colMagenta).mul(colMagenta).mul(colMagenta);
+  const pCrimson = colCrimson.mul(colCrimson).mul(colCrimson).mul(colCrimson).mul(colCrimson);
+  const pEmerald = colEmerald.mul(colEmerald).mul(colEmerald).mul(colEmerald).mul(colEmerald);
+  const pGold = colGold.mul(colGold).mul(colGold).mul(colGold);
+
+  const bandCobalt = vec3(0.03, 0.24, 1.0).mul(pCobalt).mul(0.85);
+  const bandMagenta = vec3(0.95, 0.08, 0.52).mul(pMagenta).mul(0.72);
+  const bandCrimson = vec3(0.95, 0.06, 0.08).mul(pCrimson).mul(0.58);
+  const bandEmerald = vec3(0.04, 0.85, 0.56).mul(pEmerald).mul(0.60);
+  const bandGold = vec3(1.0, 0.66, 0.16).mul(pGold).mul(0.68);
+
+  const baseWater = vec3(0.008, 0.016, 0.036);
+  const chromaticColumns = bandCobalt
+    .add(bandMagenta)
+    .add(bandCrimson)
+    .add(bandEmerald)
+    .add(bandGold)
+    .mul(rippleMask)
+    .mul(shoreEnvelope);
+  const chroma = clamp(baseWater.add(chromaticColumns), vec3(0.0), vec3(1.8));
+  waterMat.colorNode = vec4(chroma, float(0.94));
 
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
   waterMesh.name = 'zone4_harbour_chromatic_water';

@@ -63,6 +63,9 @@ export class VehiclePhysicsWorld {
   private readonly wheelSpin = new Float32Array(4);
   private prevSpeedMs = 0;
   private hitstopCooldown = 0;
+  private suspensionStiffness = 38.0;
+  private frontFrictionSlip = 2.4;
+  private rearFrictionSlip = 1.85;
 
   // Pre-allocated scratch math objects (VFX/Physics Iron Law #4: zero per-frame allocations!)
   private readonly tmpPos = new THREE.Vector3();
@@ -390,6 +393,22 @@ export class VehiclePhysicsWorld {
     this.chassisBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
   }
 
+  /** Live tuning setter for ?debug=1 Tweakpane & data/tuning.json (defaults preserve verified Milestone A physics). */
+  applyTuning(suspensionStiffness: number, frontFrictionSlip: number, rearFrictionSlip: number): void {
+    if (Number.isFinite(suspensionStiffness)) {
+      this.suspensionStiffness = Math.min(70, Math.max(18, suspensionStiffness));
+      for (let i = 0; i < 4; i++) {
+        this.vehicle.setWheelSuspensionStiffness(i, this.suspensionStiffness);
+      }
+    }
+    if (Number.isFinite(frontFrictionSlip)) {
+      this.frontFrictionSlip = Math.min(4.0, Math.max(1.0, frontFrictionSlip));
+    }
+    if (Number.isFinite(rearFrictionSlip)) {
+      this.rearFrictionSlip = Math.min(3.5, Math.max(0.7, rearFrictionSlip));
+    }
+  }
+
   step(input: DriveInputState): void {
     if (input.resetRequested) {
       this.resetVehicle(false);
@@ -445,8 +464,8 @@ export class VehiclePhysicsWorld {
       }
     }
 
-    // Handbrake drift control: lowers rear frictionSlip from 1.85 -> 0.90 for smooth wide drift angles
-    const rearFriction = input.handbrake ? 0.90 : 1.85;
+    // Handbrake drift control: lowers rear frictionSlip proportionally for smooth wide drift angles
+    const rearFriction = input.handbrake ? Math.min(0.90, this.rearFrictionSlip * 0.49) : this.rearFrictionSlip;
     const rearSideStiff = input.handbrake ? 0.58 : 0.96;
     if (input.handbrake) {
       brakeForceR = Math.max(brakeForceR, 58);
@@ -466,8 +485,8 @@ export class VehiclePhysicsWorld {
     this.vehicle.setWheelBrake(2, brakeForceR);
     this.vehicle.setWheelBrake(3, brakeForceR);
 
-    this.vehicle.setWheelFrictionSlip(0, 2.4);
-    this.vehicle.setWheelFrictionSlip(1, 2.4);
+    this.vehicle.setWheelFrictionSlip(0, this.frontFrictionSlip);
+    this.vehicle.setWheelFrictionSlip(1, this.frontFrictionSlip);
     this.vehicle.setWheelFrictionSlip(2, rearFriction);
     this.vehicle.setWheelFrictionSlip(3, rearFriction);
     this.vehicle.setWheelSideFrictionStiffness(2, rearSideStiff);
@@ -610,10 +629,10 @@ export class VehiclePhysicsWorld {
       wn.quaternion.copy(this.tmpWheelQuat);
     }
 
-    // Dynamic rear taillight emissive boost on braking
+    // Dynamic rear taillight emissive boost on braking (strictly controlled to prevent GT wing/roof bloom blowout)
     if (this.heroCar.taillightMaterial) {
       this.heroCar.taillightMaterial.emissiveIntensity =
-        this.heroCar.baseTaillightEmissive + this.telemetry.braking * 9.5;
+        this.heroCar.baseTaillightEmissive + this.telemetry.braking * 2.4;
     }
 
     // Sync dynamic instanced traffic cones

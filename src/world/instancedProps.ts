@@ -1,5 +1,19 @@
 import * as THREE from 'three/webgpu';
-import { clamp, float, smoothstep, uv, sin, vec3 } from 'three/tsl';
+import {
+  abs,
+  clamp,
+  dot,
+  float,
+  max,
+  normalView,
+  normalize,
+  positionViewDirection,
+  pow,
+  sin,
+  smoothstep,
+  uv,
+  vec3,
+} from 'three/tsl';
 import type { LayoutConfig } from '../core/layoutTypes';
 import type { SeededRNG } from '../core/rng';
 import type { DeterministicAnimated } from '../core/clock';
@@ -423,9 +437,9 @@ export function buildInstancedCorridor(
   barrierMesh.instanceMatrix.needsUpdate = true;
   scene.add(barrierMesh);
 
-  // 7. Zone 4 Victoria Harbour Symphony of Lights Sky Lasers (1 InstancedMesh draw call, TSL soft fade + NaN guard)
+  // 7. Zone 4 Victoria Harbour Symphony of Lights Sky Lasers (refs/10, 1 InstancedMesh DC, inverse-Fresnel soft beam)
   const laserCfgs = layout.zones.zone4_harbour_waterfront.sky_lasers;
-  const laserGeo = new THREE.CylinderGeometry(0.18, 2.2, 1.0, 12, 1, true);
+  const laserGeo = new THREE.CylinderGeometry(0.32, 3.8, 1.0, 16, 1, true);
   laserGeo.translate(0, 0.5, 0);
   const laserMat = new THREE.MeshBasicNodeMaterial({
     transparent: true,
@@ -434,12 +448,17 @@ export function buildInstancedCorridor(
     side: THREE.DoubleSide,
   });
   const lUv = uv();
-  const verticalFade = smoothstep(float(0.0), float(0.18), lUv.y).mul(
-    smoothstep(float(1.0), float(0.25), lUv.y)
+  const lNorm = normalize(normalView);
+  const lView = normalize(positionViewDirection);
+  const beamCore = pow(max(abs(dot(lNorm, lView)), float(0.0001)), float(2.6));
+  const verticalFade = smoothstep(float(0.0), float(0.12), lUv.y).mul(
+    smoothstep(float(1.0), float(0.18), lUv.y)
   );
-  const pulse = sin(uElapsed.mul(1.8)).mul(0.15).add(0.85);
-  laserMat.colorNode = clamp(vec3(0.22, 1.0, 0.72).mul(float(2.4)).mul(pulse), vec3(0.0), vec3(4.0));
-  laserMat.opacityNode = clamp(verticalFade.mul(float(0.42)), float(0.0), float(0.85));
+  const pulse = sin(uElapsed.mul(0.85)).mul(0.12).add(0.88);
+  // Crisp emerald-cyan core with soft atmospheric outer glow (refs/10_harbour_skyline.webp)
+  const beamColor = vec3(0.18, 1.0, 0.68).mul(float(1.6).add(beamCore.mul(1.8))).mul(pulse);
+  laserMat.colorNode = clamp(beamColor, vec3(0.0), vec3(4.5));
+  laserMat.opacityNode = clamp(beamCore.mul(verticalFade).mul(float(0.52)), float(0.0), float(0.85));
 
   const laserInst = new THREE.InstancedMesh(laserGeo, laserMat, laserCfgs.length);
   laserInst.name = 'inst_zone4_sky_lasers';
@@ -459,7 +478,8 @@ export function buildInstancedCorridor(
       for (let i = 0; i < laserCfgs.length; i++) {
         const lc = laserCfgs[i];
         laserOrigin.set(lc.origin[0], lc.origin[1], lc.origin[2]);
-        const sweep = Math.sin(t * 0.45 + i * 1.7) * lc.sweep_rad * 90;
+        // Slow cinematic skyline sweep across Victoria Harbour
+        const sweep = Math.sin(t * 0.24 + i * 2.1) * lc.sweep_rad * 115;
         laserTarget.set(lc.target[0] + sweep, lc.target[1], lc.target[2]);
         laserDir.subVectors(laserTarget, laserOrigin);
         const len = Math.max(1.0, laserDir.length());

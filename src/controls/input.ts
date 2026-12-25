@@ -6,9 +6,12 @@ export interface DriveInputState {
   resetRequested: boolean;
 }
 
+type TouchKey = 'left' | 'right' | 'gas' | 'brake' | 'drift';
+
 export class InputController {
   private readonly keys = new Set<string>();
-  private readonly touch = {
+  private readonly activePointers = new Map<number, TouchKey>();
+  private readonly touch: Record<TouchKey, boolean> = {
     left: false,
     right: false,
     gas: false,
@@ -25,6 +28,7 @@ export class InputController {
     resetRequested: false,
   };
 
+  private readonly touchBtnEls: Partial<Record<TouchKey, HTMLElement>> = {};
   private onMuteToggle?: () => void;
   private onUserInteract?: () => void;
 
@@ -33,6 +37,15 @@ export class InputController {
     this.onUserInteract = callbacks?.onUserInteract;
     this.bindKeyboard();
     this.bindTouchButtons();
+    this.bindGlobalAudioUnlock();
+  }
+
+  private bindGlobalAudioUnlock(): void {
+    const unlockOnce = () => {
+      this.onUserInteract?.();
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('touchstart', unlockOnce, { passive: true });
   }
 
   private bindKeyboard(): void {
@@ -61,48 +74,150 @@ export class InputController {
       this.keys.delete(e.code);
     });
 
-    window.addEventListener('blur', () => {
+    const clearAll = () => {
       this.keys.clear();
-      this.touch.left = false;
-      this.touch.right = false;
-      this.touch.gas = false;
-      this.touch.brake = false;
-      this.touch.drift = false;
+      this.activePointers.clear();
+      this.recomputeTouchState();
+    };
+    window.addEventListener('blur', clearAll);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) clearAll();
     });
   }
 
-  private bindTouchButtons(): void {
-    const touchRoot = document.getElementById('touch-controls');
-    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    if (isTouch && touchRoot) {
-      touchRoot.classList.add('visible');
+  private recomputeTouchState(): void {
+    this.touch.left = false;
+    this.touch.right = false;
+    this.touch.gas = false;
+    this.touch.brake = false;
+    this.touch.drift = false;
+
+    for (const key of this.activePointers.values()) {
+      this.touch[key] = true;
     }
 
-    const wireHold = (id: string, key: keyof typeof this.touch) => {
-      const btn = document.getElementById(id);
-      if (!btn) return;
-      const down = (ev: Event) => {
+    const allKeys: TouchKey[] = ['left', 'right', 'gas', 'brake', 'drift'];
+    for (const k of allKeys) {
+      const el = this.touchBtnEls[k];
+      if (el) {
+        el.classList.toggle('pressed', this.touch[k]);
+      }
+    }
+  }
+
+  private detectTouchVisibility(): void {
+    const touchRoot = document.getElementById('touch-controls');
+    if (!touchRoot) return;
+    const coarse =
+      typeof window.matchMedia === 'function' &&
+      (window.matchMedia('(pointer: coarse)').matches ||
+        window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+    const hasTouch = 'ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0;
+    const isSmall = Math.min(window.innerWidth, window.innerHeight) <= 520;
+    const shouldShow = coarse || hasTouch || isSmall;
+    touchRoot.classList.toggle('visible', shouldShow);
+    document.body.classList.toggle('touch-mode', shouldShow);
+  }
+
+  private bindTouchButtons(): void {
+    this.detectTouchVisibility();
+    window.addEventListener('resize', () => this.detectTouchVisibility());
+
+    // Prevent accidental iOS Safari / Android Chrome context menus or double-tap zoom on controls
+    const touchRoot = document.getElementById('touch-controls');
+    if (touchRoot) {
+      touchRoot.addEventListener('contextmenu', (ev) => ev.preventDefault());
+    }
+
+    const leftPad = document.getElementById('touch-steer-pad');
+    const btnLeft = document.getElementById('btn-left');
+    const btnRight = document.getElementById('btn-right');
+    const btnGas = document.getElementById('btn-gas');
+    const btnBrake = document.getElementById('btn-brake');
+    const btnDrift = document.getElementById('btn-drift');
+
+    if (btnLeft) this.touchBtnEls.left = btnLeft;
+    if (btnRight) this.touchBtnEls.right = btnRight;
+    if (btnGas) this.touchBtnEls.gas = btnGas;
+    if (btnBrake) this.touchBtnEls.brake = btnBrake;
+    if (btnDrift) this.touchBtnEls.drift = btnDrift;
+
+    // Ergonomic bottom-left steering cluster: supports direct tap AND smooth left/right thumb slide
+    if (leftPad) {
+      const resolveSteerKey = (clientX: number): 'left' | 'right' => {
+        const rect = leftPad.getBoundingClientRect();
+        return clientX < rect.left + rect.width * 0.5 ? 'left' : 'right';
+      };
+
+      leftPad.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
         this.onUserInteract?.();
-        this.touch[key] = true;
-        btn.classList.add('pressed');
-      };
-      const up = (ev: Event) => {
+        try {
+          leftPad.setPointerCapture(ev.pointerId);
+        } catch {
+          // ignore synthetic pointer events without capture target
+        }
+        this.activePointers.set(ev.pointerId, resolveSteerKey(ev.clientX));
+        this.recomputeTouchState();
+      });
+
+      leftPad.addEventListener('pointermove', (ev) => {
+        if (!this.activePointers.has(ev.pointerId)) return;
+        const cur = this.activePointers.get(ev.pointerId);
+        if (cur !== 'left' && cur !== 'right') return;
         ev.preventDefault();
-        this.touch[key] = false;
-        btn.classList.remove('pressed');
+        const next = resolveSteerKey(ev.clientX);
+        if (next !== cur) {
+          this.activePointers.set(ev.pointerId, next);
+          this.recomputeTouchState();
+        }
+      });
+
+      const releaseSteer = (ev: PointerEvent) => {
+        if (!this.activePointers.has(ev.pointerId)) return;
+        ev.preventDefault();
+        this.activePointers.delete(ev.pointerId);
+        this.recomputeTouchState();
       };
-      btn.addEventListener('pointerdown', down);
-      btn.addEventListener('pointerup', up);
-      btn.addEventListener('pointercancel', up);
-      btn.addEventListener('pointerleave', up);
+      leftPad.addEventListener('pointerup', releaseSteer);
+      leftPad.addEventListener('pointercancel', releaseSteer);
+      leftPad.addEventListener('lostpointercapture', releaseSteer);
+    }
+
+    // Multi-touch independent action pedals (Gas, Brake, Drift) tracked by pointerId
+    const wirePedal = (el: HTMLElement | null, key: TouchKey) => {
+      if (!el) return;
+      el.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        this.onUserInteract?.();
+        try {
+          el.setPointerCapture(ev.pointerId);
+        } catch {
+          // ignore synthetic pointer events
+        }
+        this.activePointers.set(ev.pointerId, key);
+        this.recomputeTouchState();
+      });
+
+      el.addEventListener('pointermove', (ev) => {
+        if (!this.activePointers.has(ev.pointerId)) return;
+        ev.preventDefault();
+      });
+
+      const release = (ev: PointerEvent) => {
+        if (!this.activePointers.has(ev.pointerId)) return;
+        ev.preventDefault();
+        this.activePointers.delete(ev.pointerId);
+        this.recomputeTouchState();
+      };
+      el.addEventListener('pointerup', release);
+      el.addEventListener('pointercancel', release);
+      el.addEventListener('lostpointercapture', release);
     };
 
-    wireHold('btn-left', 'left');
-    wireHold('btn-right', 'right');
-    wireHold('btn-gas', 'gas');
-    wireHold('btn-brake', 'brake');
-    wireHold('btn-drift', 'drift');
+    wirePedal(btnGas, 'gas');
+    wirePedal(btnBrake, 'brake');
+    wirePedal(btnDrift, 'drift');
 
     const resetBtn = document.getElementById('btn-reset');
     if (resetBtn) {
@@ -110,7 +225,14 @@ export class InputController {
         ev.preventDefault();
         this.onUserInteract?.();
         this.resetPending = true;
+        resetBtn.classList.add('pressed');
       });
+      const clearReset = (ev: PointerEvent) => {
+        ev.preventDefault();
+        resetBtn.classList.remove('pressed');
+      };
+      resetBtn.addEventListener('pointerup', clearReset);
+      resetBtn.addEventListener('pointercancel', clearReset);
     }
   }
 

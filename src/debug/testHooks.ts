@@ -13,6 +13,9 @@ export interface GameMetricsSnapshot {
   runId: string;
   seed: number;
   backend: 'WebGPU' | 'WebGL2';
+  qualityMode: string;
+  qualityTier: string;
+  vfxDrawCalls: number;
   elapsed: number;
   fps: number;
   drawCalls: number;
@@ -58,6 +61,8 @@ export interface TestHooksContext {
   engine: EngineRenderContext;
   heroCarTris: number;
   trackTris: number;
+  getVfxDrawCalls: () => number;
+  onDriftBurstVfx?: () => void;
   getProjection: () => TrackProjection;
   getFps: () => number;
   stepManualFrame: (dt: number) => void;
@@ -65,7 +70,7 @@ export interface TestHooksContext {
 
 export function installTestHooks(ctx: TestHooksContext): ThreeGameTestHooks {
   let currentSeed = 20260852;
-  const runId = `hk-night-racer-mA-${currentSeed}`;
+  const runId = `hk-night-racer-mB-${currentSeed}`;
 
   const countPointLights = (): number => {
     let count = 0;
@@ -117,13 +122,14 @@ export function installTestHooks(ctx: TestHooksContext): ThreeGameTestHooks {
 
     triggerAction(action: TestActionName): void {
       if (action === 'drift_burst') {
-        // Accelerate into a high-speed controlled handbrake slide
+        // Accelerate into a high-speed controlled handbrake slide + dramatic exhaust backfire pop
         const fwd = ctx.physics.telemetry.forward;
         ctx.physics.chassisBody.setLinvel(
           { x: fwd.x * 36, y: 0, z: fwd.z * 36 },
           true
         );
         ctx.input.setOverride({ throttle: 1, brake: 0, steer: 0.85, handbrake: true }, 1.2);
+        ctx.onDriftBurstVfx?.();
       } else if (action === 'hard_brake') {
         const fwd = ctx.physics.telemetry.forward;
         ctx.physics.chassisBody.setLinvel(
@@ -149,6 +155,9 @@ export function installTestHooks(ctx: TestHooksContext): ThreeGameTestHooks {
         runId,
         seed: currentSeed,
         backend: ctx.engine.backendName,
+        qualityMode: ctx.engine.getQualityMode(),
+        qualityTier: ctx.engine.getQualityPreset().tier,
+        vfxDrawCalls: ctx.getVfxDrawCalls(),
         elapsed: Number(ctx.clock.time.toFixed(3)),
         fps: Number(ctx.getFps().toFixed(1)),
         drawCalls: info.drawCalls ?? info.calls,

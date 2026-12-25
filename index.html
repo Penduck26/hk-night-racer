@@ -2,7 +2,12 @@
 <html lang="zh-HK">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <title>HK Night Racer — 1.5km Hong Kong Island Corridor</title>
     <link
       rel="icon"
@@ -45,10 +50,27 @@
         </div>
 
         <div class="hud-top-right">
+          <div class="top-right-bar">
+            <button
+              id="btn-quality"
+              class="quality-pill"
+              type="button"
+              title="Switch Graphics Quality (AUTO / HIGH / MED / LOW)"
+            >
+              AUTO · HIGH
+            </button>
+          </div>
           <div class="minimap-frame">
             <canvas id="minimap-canvas" width="210" height="145"></canvas>
             <div class="minimap-label">HK ISLAND · 1.48 KM</div>
           </div>
+        </div>
+
+        <div id="portrait-toast" class="portrait-toast hidden" role="status">
+          <span>📱 橫放體驗更佳</span>
+          <button id="btn-dismiss-portrait" class="portrait-toast-close" type="button" aria-label="關閉提示">
+            ✕
+          </button>
         </div>
 
         <div class="hud-bottom-right">
@@ -67,15 +89,25 @@
         </div>
 
         <div id="touch-controls" class="touch-controls">
-          <div class="touch-left">
-            <button id="btn-left" class="touch-btn" type="button" aria-label="Steer Left">◀</button>
-            <button id="btn-right" class="touch-btn" type="button" aria-label="Steer Right">▶</button>
+          <div id="touch-steer-pad" class="touch-left" aria-label="Steering Pad">
+            <button id="btn-left" class="touch-btn steer-btn" type="button" aria-label="Steer Left">
+              ◀
+            </button>
+            <button id="btn-right" class="touch-btn steer-btn" type="button" aria-label="Steer Right">
+              ▶
+            </button>
           </div>
           <div class="touch-right">
-            <button id="btn-reset" class="touch-btn small" type="button">R</button>
-            <button id="btn-drift" class="touch-btn accent" type="button">DRIFT</button>
-            <button id="btn-brake" class="touch-btn danger" type="button">BRAKE</button>
-            <button id="btn-gas" class="touch-btn primary" type="button">GAS</button>
+            <div class="touch-right-top">
+              <button id="btn-reset" class="touch-btn small" type="button" aria-label="Reset">R</button>
+              <button id="btn-drift" class="touch-btn accent" type="button" aria-label="Handbrake Drift">
+                DRIFT
+              </button>
+            </div>
+            <div class="touch-right-bottom">
+              <button id="btn-brake" class="touch-btn danger" type="button" aria-label="Brake">BRAKE</button>
+              <button id="btn-gas" class="touch-btn primary" type="button" aria-label="Accelerate">GAS</button>
+            </div>
           </div>
         </div>
       </div>
