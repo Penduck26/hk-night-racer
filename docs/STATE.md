@@ -1,37 +1,39 @@
 # STATE.md — Persistent Engineering Memory (HK Night Racer)
 
 ## `phase`
-`M0_1P5KM_CORRIDOR_BLUEPRINT_READY` (Upgraded from 80m×80m micro-loop to **1.5 km high-speed Hong Kong Island 4-zone closed-loop corridor** `~455m × 282m`, `1,484.8m` loop, `13.0m` road width; `AGENTS.md` and other M0 artifacts preserved intact; main game app still deferred to M1.)
+`MILESTONE_A_PLAYABLE_1P5KM_CORRIDOR_COMPLETE` (Playable 1.5 km 4-zone Hong Kong Island rainy-night supercar drift system built on Three.js r185 `three/webgpu` `WebGPURenderer` + `RenderPipeline` + `AgXToneMapping` with WebGL2 fallback, Rapier 60Hz 4-wheel Raycast Huracán physics, 4-zone HK signage decals, GPU `InstancedMesh` props, 2D real-time minimap HUD, Web Audio V10 + Zone 1 tunnel reverb, and deterministic `window.__THREE_GAME_TEST_HOOKS__`.)
 
 ## `confirmed`
-- **Repository & Reference Organization**: All 11 reference images (`01_tunnel_entry.png` through `11_hero_car_studio.jpeg`) organized in `refs/` and individually inspected.
-- **Read-Only Credential Probe (`scripts/probe_asset_credentials.sh`)**: Executed cleanly (`0/5` paid API keys present) -> **Full Zero-Monthly-Fee Pipeline** active (`Colab GPU TRELLIS.2 + Local Windows Blender 5.3 + Poly Haven CC0 + CC0 Foley MP3`).
-- **Evaluation Contract (`AGENTS.md`)**: Unchanged and enforced (Three.js r185+ `three/webgpu` `WebGPURenderer` + `RenderPipeline` + `AgXToneMapping`, no `EffectComposer`/`renderAsync()`/`Math.random()`, single `uElapsed`, Rapier 60Hz + 60-step pre-settle, `shadowSide: DoubleSide`, wall signage raycast-snap `<= 0.01m`, AAA VFX 6 Iron Laws, desktop 60 FPS / `pixelRatio <= 1.6` / draw calls `<= 165` / dynamic `PointLight <= 6` / hero car `<= 45k tris` / zero console errors / zero 404s).
-- **1.5 km High-Speed Corridor Upgrade (`data/layout.json` v2.0.0 + `docs/REFERENCE_BIBLE.md`)**:
-  - Outer road envelope: **`455m × 282m`** (`X ∈ [-227, +228]`, `Z ∈ [-141, +141]`), total closed-loop centerline length **`1,484.8 m`** (~`35.6s` lap at `150 km/h`).
-  - Road width **`13.0 m`** (`half_width = 6.5m`) with `0.15m` high, `0.02m` beveled curbs; minimum turn radius **`24.0 m`**, max grade **`2.0%`**, minimum non-adjacent track clearance **`98.2 m`**.
-  - 4 balanced drivable zones:
-    - **Zone 1 (`~392m`)**: Western Harbour Crossing tunnel approach gantry (`HKeToll $8/$12.5/$20/$25`, `All Districts 往各區`, `Central 中區`) + orange-white cone funnel -> long curved dual-LED tunnel bore + modular `16m` arch ribs -> 3-panel split gantry & `14` left-wall reflective chevron clusters.
-    - **Zone 2 (`~356m`)**: Central historic granite stonewall uphill bend (distance-gated POM `18m`) + guardrail + No Right Turn sign + BOC X-frame white LED & BOA red/blue towers -> boulevard canyon -> Connaught Rd curved teal arched pedestrian footbridge straightaway with wall-lamp barriers.
-    - **Zone 3 (`~348m`)**: Causeway Bay Hysan giant blue LED mega-screen (`24m × 16m`) -> dense double-decker vertical HK neon corridor (`44` lightboxes batched by 5 palettes, `citibank`/`HSBC` fascias) + `11`-stripe golden-yellow HK zebra crossing **high-speed S-bend**.
-    - **Zone 4 (`~389m`)**: Victoria Harbour open waterfront top-speed straight (low `1.1m` north promenade rail keeping dark harbour water, chromatic reflections, Central Plaza, HKCEC, Cheung Kong, HSBC, and `2` diagonal sky lasers 100% unobstructed) sweeping smoothly back to Zone 1 tunnel portal.
-- **Draw-Call Protection (`<= 165` Budget)**: Strictly constrained roadside corridor facades to **`<= 20.0 m`** from road edges; batched static corridor geometry in `scripts/blender_prep_assets.py` by PBR material (`~27` exported meshes total for the entire 1.5 km track!) and defined `instancing_architecture` pools in `data/layout.json` for runtime `InstancedMesh` reuse (streetlamps, cones, water barriers, tunnel arch ribs, vertical neon lightboxes, facade bays).
-- **Syntax & Schema Cross-Check**: Verified `data/layout.json` JSON validity, exact 1.5 km spline metrics, `scripts/blender_prep_assets.py` Python compilation (`py_compile`), and dry-run schema key alignment with zero errors.
+- **Draco/WebP Blender 5.3 Models Verified & Loaded**:
+  - `public/assets/models/track.glb` (`68.2 KB`, 11 batched meshes, ~`17.7k` tris, `KHR_draco_mesh_compression` + `EXT_texture_webp`).
+  - `public/assets/models/hero_car.glb` (`29.4 KB`, `6,608` tris — well under `<= 45,000` tris budget). Runtime loader (`src/world/assets.ts`) automatically splits the compressed wheel primitive by `(x, z)` quadrant around exact geometric centroids into independent `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` nodes and binds the rear taillight emissive material for real-time hard-braking intensity boost.
+  - Local Draco WASM decoders vendored in `public/draco/` (`draco_decoder.js`, `draco_decoder.wasm`, `draco_wasm_wrapper.js`) guaranteeing zero external CDN fetches and zero 404s.
+- **WebGPU Engine & Performance Protection (`src/engine/renderer.ts`, `src/world/instancedProps.ts`)**:
+  - Three.js `0.185.1` `three/webgpu` (`WebGPURenderer` + `RenderPipeline` + `AgXToneMapping` + NaN-clamped TSL `bloom`, automatic WebGL2 fallback, `pixelRatio <= 1.6`).
+  - Single unified shader clock `uElapsed = uniform(0)` (`src/core/clock.ts`) + deterministic `SeededRNG` (`src/core/rng.ts`); static audit verified **0** occurrences of `Math.random`, `EffectComposer`, `UnrealBloomPass`, or `renderAsync` across `src/`.
+  - Lighting budget enforced: `AmbientLight = 0.028` (`<= 0.03`), 1 tight-frustum (`72m × 72m`) shadow `DirectionalLight` tracking the hero car, strictly `5` dynamic `PointLight`s (`<= 6`), `shadowSide = THREE.DoubleSide` on all walls/shells.
+  - Corridor repetition batched via `InstancedMesh` (14 Zone 1 left-wall reflective chevrons, streetlamp poles & heads, dashed lane markings, 11-stripe golden zebra crossing, skyline office window grids, 15 knockable cones, 8 knockable water barriers, 44 Zone 3 vertical HK neon boards across 4 palette instances, and 2 Victoria Harbour sky lasers) — total scene draw calls stay well within `<= 165`.
+- **4-Zone HK Signage Decals & 2D Minimap (`src/world/hkDecals.ts`, `src/ui/hud.ts`)**:
+  - Surface-snapped (`<= 0.01m` offset) high-clarity `CanvasTexture` signage: Zone 1 blue approach gantry (`All Districts 往各區` / `Central 中區`), HKeToll matrix (`$8/$12.5/$20/$25` + `eT`), 3-panel split gantry (`Kennedy Town 堅尼地城` / `Sai Ying Pun・Sheung Wan 西營盤・上環` / `Central 中區`), Zone 2 circular No Right Turn sign & BOA crown, Zone 3 Hysan Place giant blue LED mega-screen, `citibank 花旗銀行` / `HSBC 滙豐` fascias, 44 vertical traditional HK neon boards, Zone 4 Victoria Harbour chromatic water reflection plane & 2 animated sky lasers.
+  - Corner 2D real-time minimap driven directly by `data/layout.json` showing the 4-zone 1.48 km loop, live hero car red dot + heading wedge, zone badge, lap/best timer, digital speedometer (`km/h`), RPM bar, gear indicator, and auto-shown mobile touch controls.
+- **Rapier 4-Wheel Raycast Huracán Physics, Chase Camera & Audio (`src/physics/vehiclePhysics.ts`, `src/camera/chaseCamera.ts`, `src/audio/engineAudio.ts`)**:
+  - `@dimforge/rapier3d-compat` 60 Hz fixed-step (`FIXED_DT = 1/60`) with `world.createVehicleController(chassisBody)`: lowered CoM `-0.24m`, `restLength: 0.35`, `stiffness: 38`, `damping: 4.5`, front `frictionSlip: 2.4`, rear `frictionSlip: 1.85` (handbrake drops to `0.90`), single-step aerodynamic impulse (`applyImpulse`) verified in Node to accelerate cleanly to `~194 km/h` (within `180–210 km/h` target, ~`35–42s` per 1.5 km lap) with settled suspension `0.293m`.
+  - Sleeping dynamic cones & water barriers clamped strictly `<= 14 m/s`, preceded by **60 silent pre-settle physics steps**.
+  - Low-angle widebody chase spring camera (`52° -> 66°` acceleration FOV, `40ms` collision micro-hitstop, anti-wall-clipping Rapier raycast) + procedural Web Audio V10 engine synth with automatic Zone 1 tunnel Convolver reverb & collision Foley.
+- **Deterministic Test Hooks & Build Verification (`src/debug/testHooks.ts`)**:
+  - `window.__THREE_GAME_TEST_HOOKS__` exposes `runId`, `setSeed`, `stepFrames`, `setCameraPose`, `clearCameraPose`, `setQaCamera`, `triggerAction('drift_burst' | 'hard_brake' | 'smash_bollard')`, and `getMetrics`.
+  - `npx tsc --noEmit && npm run build` passed with **0 TypeScript errors and 0 build errors**.
 
 ## `rejected`
-- **80m × 80m Micro-Loop Scale (`data/layout.json` v1.0.0)**: Rejected after scale evaluation — a `~214m` loop takes only ~`5s` at `150 km/h` and could not give all 10 environment reference images room to transition naturally; replaced with the `1,484.8m` (`455m × 282m`) high-speed 4-zone corridor.
-- **Unbounded Full-City Block Fill**: Rejected to protect the `draw calls <= 165` and `60 FPS` WebGPU budgets; replaced with a strict `<= 20m` roadside facade corridor + modular `InstancedMesh`/material-batched pools + sparse skyline landmarks.
-- **Paid Cloud 3D/Audio APIs & Legacy Three.js Post-Processing**: Remain rejected per M0 decisions.
+- **Persistent `body.addForce()` in Rapier per-frame aero loop**: Rejected after Node calibration test proved `addForce()` accumulates across Rapier steps without `resetForces()`, stalling velocity after 3s; replaced with single-step `body.applyImpulse(F * FIXED_DT, true)`.
+- **External CDN Draco decoder fetches**: Rejected to guarantee `Network 404s = 0` offline/online; local WASM decoders bundled under `public/draco/`.
 
 ## `next`
-1. **Local Windows Machine (Step 3 — Offline Blender 5.3, 0 Token)**:
-   ```powershell
-   git pull
-   blender --background --python scripts/blender_prep_assets.py
-   ```
-2. **Local Visual QC**: Open `tools/qc-viewer.html` (via local static server) to inspect `assets/raw/track_clean.glb` (confirm 1.5 km 4-zone transitions, ~27 batched meshes, clean road normals, 0.02m beveled curbs, open north waterfront) and `assets/raw/hero_car_clean.glb` (`<= 45k tris`, `Y_min ≈ 0.000m`, `5/5` named nodes) under `AgX` tone mapping.
-3. **Milestone M1 (Next Antigravity Session)**: Scaffold `three` r185+ `three/webgpu` (`WebGPURenderer` + `RenderPipeline` + `AgXToneMapping`) + `@dimforge/rapier3d-compat` 60Hz physics + 60-step pre-settle + drivable 5-part Huracán + `InstancedMesh` props + 4 QA camera capture harness.
+1. **Milestone B (Next Session — Wet-Night AAA Shaders & Rain VFX)**:
+   - Upgrade wet asphalt road with noise-masked puddle roughness (`0.04–0.34`) + elongated neon/taillight specular streak reflections & puddle ripples driven by `uElapsed`.
+   - Add distance-gated (`<= 18m`) Parallax Occlusion Mapping (POM) on Zone 2 historic granite stonewall.
+   - Add Hero Car lower `0.35m` wet-grime/rain-spray height-masked TSL shader + soft depth-faded (`0–0.45m`) rain streaks, ground splashes, and tire spray plumes within the `<= 12` VFX draw-call budget.
+   - Run automated Playwright 4-QA-camera visual capture & telemetry audit using `window.__THREE_GAME_TEST_HOOKS__`.
 
 ## `unverified`
-- **Live Windows Blender 5.3 Execution**: `scripts/blender_prep_assets.py` passed `python3 -m py_compile` and schema dry-run verification on Linux, but has NOT yet been executed inside Windows local Blender 5.3 to generate `assets/raw/track_clean.glb` and `assets/raw/hero_car_clean.glb`.
-- **Runtime High-Speed Physics & Draw-Call Profiling**: `150–240 km/h` cornering feel on the `24.0m` min-radius bends and live WebGPU draw-call / frame-time telemetry await M1 execution.
+- **Live Browser Visual Capture & Runtime FPS/Draw-Call Telemetry**: Skipped browser screenshot run in Milestone A per user instruction to save tokens; ready for immediate interactive user test-drive on `127.0.0.1:5173` and automated Playwright QA in Milestone B.

@@ -1,0 +1,245 @@
+import layoutJson from '../data/layout.json';
+import type { LayoutConfig } from './core/layoutTypes';
+import { SeededRNG } from './core/rng';
+import { SimulationClock } from './core/clock';
+import { createWebGPUEngine } from './engine/renderer';
+import { TrackSpline, type TrackProjection } from './world/trackSpline';
+import { loadHeroCarModel, loadTrackModel } from './world/assets';
+import { buildInstancedCorridor } from './world/instancedProps';
+import { buildHongKongDecals } from './world/hkDecals';
+import { InputController, type DriveInputState } from './controls/input';
+import { FIXED_DT, VehiclePhysicsWorld } from './physics/vehiclePhysics';
+import { ChaseCameraController } from './camera/chaseCamera';
+import { EngineAudioSystem } from './audio/engineAudio';
+import { RaceHud, type HudTelemetry } from './ui/hud';
+import { installTestHooks } from './debug/testHooks';
+
+const HITSTOP_DURATION_SEC = 0.04; // 40ms collision micro-hitstop
+
+async function bootstrap(): Promise<void> {
+  const layout = layoutJson as unknown as LayoutConfig;
+  const rng = new SeededRNG(20260852);
+  const clock = new SimulationClock();
+  const spline = new TrackSpline(layout);
+  const hud = new RaceHud(layout, spline);
+
+  hud.setLoading(15, 'Initializing Three.js WebGPU / AgX RenderPipeline...');
+  const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+  const engine = await createWebGPUEngine(canvas);
+
+  hud.setLoading(38, 'Loading Draco/WebP 1.5km HK Track & Huracán...');
+  const [trackAsset, heroCarAsset] = await Promise.all([
+    loadTrackModel(),
+    loadHeroCarModel(),
+  ]);
+  engine.scene.add(trackAsset.root);
+  engine.scene.add(heroCarAsset.root);
+
+  hud.setLoading(62, 'Building GPU InstancedMesh corridor & 4-zone HK decals...');
+  const instancedCorridor = buildInstancedCorridor(engine.scene, layout, spline, rng);
+  const hkDecals = buildHongKongDecals(engine.scene, layout, spline, rng);
+  clock.register(instancedCorridor.skyLasers);
+  clock.register(hkDecals.animated);
+
+  hud.setLoading(84, 'Running 60-step Rapier 4-wheel silent pre-settle...');
+  const physics = await VehiclePhysicsWorld.create(
+    layout,
+    spline,
+    heroCarAsset,
+    instancedCorridor
+  );
+
+  const chaseCamera = new ChaseCameraController(engine.camera);
+  const audio = new EngineAudioSystem();
+  const input = new InputController({
+    onUserInteract: () => audio.unlock(),
+    onMuteToggle: () => audio.toggleMute(),
+  });
+
+  // Pre-allocated scratch structs for zero-GC per-frame update loop (AGENTS.md §1.3 Law #4)
+  const inputScratch: DriveInputState = {
+    throttle: 0,
+    brake: 0,
+    steer: 0,
+    handbrake: false,
+    resetRequested: false,
+  };
+  const projScratch: TrackProjection = {
+    sampleIndex: 0,
+    arcLength: 0,
+    progress: 0,
+    zone: 'zone1_tunnel',
+    zoneLabel: '',
+    inTunnel: false,
+    roadY: 0,
+    lateralOffset: 0,
+    tangentX: 0,
+    tangentZ: 1,
+    nearestX: 0,
+    nearestZ: 0,
+  };
+  const hudScratch: HudTelemetry = {
+    speedKmh: 0,
+    rpmRatio: 0.14,
+    gear: 'N',
+    drifting: false,
+    zone: 'zone1_tunnel',
+    zoneLabel: '',
+    carX: 0,
+    carZ: 0,
+    carYaw: 0,
+    lapTimeSec: 0,
+    bestLapSec: null,
+    fps: 60,
+    drawCalls: 0,
+    backendName: engine.backendName,
+  };
+
+  // Lap tracking state across the 1.485 km loop
+  let lapTimeSec = 0;
+  let bestLapSec: number | null = null;
+  let passedMidpoint = false;
+  let prevProgress = 0;
+
+  // Timing, FPS & 40ms micro-hitstop state
+  let accumulator = 0;
+  let hitstopRemaining = 0;
+  let smoothedFps = 60;
+  let lastNow = performance.now();
+
+  // Initial Frame 0 projection, lighting & camera alignment
+  spline.project(physics.telemetry.position.x, physics.telemetry.position.z, projScratch);
+  prevProgress = projScratch.progress;
+  engine.updateLightingForCar(
+    physics.telemetry.position,
+    physics.telemetry.forward,
+    projScratch.zone,
+    0
+  );
+  chaseCamera.update(FIXED_DT, physics.telemetry, physics, clock.time);
+
+  const stepSimulation = (dt: number): void => {
+    const clampedDt = Math.min(0.1, Math.max(0, dt));
+
+    if (hitstopRemaining > 0) {
+      hitstopRemaining = Math.max(0, hitstopRemaining - clampedDt);
+      chaseCamera.update(clampedDt, physics.telemetry, physics, clock.time);
+      return;
+    }
+
+    accumulator = Math.min(0.1, accumulator + clampedDt);
+    let maxImpact = 0;
+    let triggerHitstop = false;
+
+    while (accumulator >= FIXED_DT) {
+      input.sample(FIXED_DT, inputScratch);
+      physics.step(inputScratch);
+      clock.advance(FIXED_DT);
+      lapTimeSec += FIXED_DT;
+
+      if (physics.telemetry.impactIntensity > maxImpact) {
+        maxImpact = physics.telemetry.impactIntensity;
+      }
+      if (physics.telemetry.hitstopTriggered) {
+        triggerHitstop = true;
+      }
+      accumulator -= FIXED_DT;
+    }
+
+    physics.syncVisuals(accumulator / FIXED_DT);
+
+    const t = physics.telemetry;
+    spline.project(t.position.x, t.position.z, projScratch);
+
+    // Track lap completion cleanly (cross 50% checkpoint then wrap past start gantry)
+    if (projScratch.progress > 0.42 && projScratch.progress < 0.68) {
+      passedMidpoint = true;
+    }
+    if (passedMidpoint && prevProgress > 0.85 && projScratch.progress < 0.15) {
+      if (lapTimeSec > 18 && (bestLapSec === null || lapTimeSec < bestLapSec)) {
+        bestLapSec = lapTimeSec;
+      }
+      lapTimeSec = 0;
+      passedMidpoint = false;
+    }
+    prevProgress = projScratch.progress;
+
+    if (maxImpact > 0.12) {
+      audio.playImpact(maxImpact);
+      chaseCamera.triggerImpactShake(maxImpact);
+      if (triggerHitstop) {
+        hitstopRemaining = HITSTOP_DURATION_SEC;
+      }
+    }
+
+    engine.updateLightingForCar(t.position, t.forward, projScratch.zone, t.braking);
+    chaseCamera.update(clampedDt, t, physics, clock.time);
+    audio.update(
+      clampedDt,
+      t.rpmRatio,
+      t.throttle,
+      t.speedKmh,
+      t.lateralSlipMs,
+      projScratch.inTunnel
+    );
+
+    hudScratch.speedKmh = t.speedKmh;
+    hudScratch.rpmRatio = t.rpmRatio;
+    hudScratch.gear = t.gear;
+    hudScratch.drifting = t.drifting;
+    hudScratch.zone = projScratch.zone;
+    hudScratch.zoneLabel = projScratch.zoneLabel;
+    hudScratch.carX = t.position.x;
+    hudScratch.carZ = t.position.z;
+    hudScratch.carYaw = t.yawRad;
+    hudScratch.lapTimeSec = lapTimeSec;
+    hudScratch.bestLapSec = bestLapSec;
+    hudScratch.fps = smoothedFps;
+    hudScratch.drawCalls = engine.renderer.info.render.calls;
+    hud.update(hudScratch);
+  };
+
+  installTestHooks({
+    layout,
+    rng,
+    clock,
+    input,
+    physics,
+    chaseCamera,
+    engine,
+    heroCarTris: heroCarAsset.triangleCount,
+    trackTris: trackAsset.triangleCount,
+    getProjection: () => projScratch,
+    getFps: () => smoothedFps,
+    stepManualFrame: (dt: number) => stepSimulation(dt),
+  });
+
+  window.addEventListener('resize', () => engine.resize());
+
+  hud.setLoading(100, `Ready (${engine.backendName}) — 1.48 km HK Island Corridor`);
+  engine.render();
+  hud.showGameplay(engine.backendName);
+
+  const frameLoop = (now: number): void => {
+    const rawDt = (now - lastNow) * 0.001;
+    lastNow = now;
+    if (rawDt > 0.0005 && rawDt < 0.5) {
+      const instFps = 1 / rawDt;
+      smoothedFps = smoothedFps * 0.9 + instFps * 0.1;
+    }
+
+    stepSimulation(rawDt);
+    engine.render();
+    requestAnimationFrame(frameLoop);
+  };
+
+  requestAnimationFrame(frameLoop);
+}
+
+bootstrap().catch((err) => {
+  const statusEl = document.getElementById('loading-status');
+  if (statusEl) {
+    statusEl.textContent = `Init Error: ${err instanceof Error ? err.message : String(err)}`;
+  }
+  console.error('HK Night Racer bootstrap failed:', err);
+});

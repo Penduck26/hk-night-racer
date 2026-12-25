@@ -1,0 +1,651 @@
+import * as THREE from 'three/webgpu';
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { LayoutConfig } from '../core/layoutTypes';
+import type { DriveInputState } from '../controls/input';
+import type { LoadedHeroCar } from '../world/assets';
+import type { InstancedCorridorSystem } from '../world/instancedProps';
+import type { TrackSpline } from '../world/trackSpline';
+
+export const FIXED_DT = 1 / 60;
+const MAX_PROP_SPEED = 14.0; // m/s cap to prevent dynamic props tunneling through walls
+
+export interface VehicleTelemetry {
+  speedMs: number;
+  speedKmh: number;
+  signedForwardMs: number;
+  lateralSlipMs: number;
+  drifting: boolean;
+  rpmRatio: number;
+  gear: string;
+  braking: number;
+  throttle: number;
+  impactIntensity: number;
+  hitstopTriggered: boolean;
+  position: THREE.Vector3;
+  forward: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+  yawRad: number;
+}
+
+interface DynamicPropBody {
+  body: RAPIER.RigidBody;
+  spawnPos: [number, number, number];
+  spawnYaw: number;
+  halfHeight: number;
+}
+
+const WHEEL_SPECS = [
+  // Index 0: FL (+X left, +Z front in Rapier +Z-forward chassis frame)
+  { key: 'fl' as const, x: 0.87, y: 0.25, z: 1.31, radius: 0.335, isFront: true },
+  // Index 1: FR (-X right, +Z front)
+  { key: 'fr' as const, x: -0.87, y: 0.25, z: 1.31, radius: 0.335, isFront: true },
+  // Index 2: RL (+X left, -Z rear)
+  { key: 'rl' as const, x: 0.89, y: 0.25, z: -1.31, radius: 0.345, isFront: false },
+  // Index 3: RR (-X right, -Z rear)
+  { key: 'rr' as const, x: -0.89, y: 0.25, z: -1.31, radius: 0.345, isFront: false },
+];
+
+export class VehiclePhysicsWorld {
+  readonly world: RAPIER.World;
+  readonly chassisBody: RAPIER.RigidBody;
+  readonly vehicle: RAPIER.DynamicRayCastVehicleController;
+  readonly staticColliderHandles = new Set<number>();
+
+  private readonly layout: LayoutConfig;
+  private readonly spline: TrackSpline;
+  private readonly heroCar: LoadedHeroCar;
+  private readonly props: InstancedCorridorSystem;
+
+  private readonly coneBodies: DynamicPropBody[] = [];
+  private readonly barrierBodies: DynamicPropBody[] = [];
+
+  private currentSteer = 0;
+  private readonly wheelSpin = new Float32Array(4);
+  private prevSpeedMs = 0;
+  private hitstopCooldown = 0;
+
+  // Pre-allocated scratch math objects (VFX/Physics Iron Law #4: zero per-frame allocations!)
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpFwd = new THREE.Vector3();
+  private readonly tmpRight = new THREE.Vector3();
+  private readonly tmpVel = new THREE.Vector3();
+  private readonly tmpScale = new THREE.Vector3(1, 1, 1);
+  private readonly tmpMat4 = new THREE.Matrix4();
+  private readonly tmpWheelQuat = new THREE.Quaternion();
+  private readonly tmpSteerQuat = new THREE.Quaternion();
+  private readonly tmpSpinQuat = new THREE.Quaternion();
+  private readonly axisY = new THREE.Vector3(0, 1, 0);
+  private readonly axisX = new THREE.Vector3(1, 0, 0);
+
+  readonly telemetry: VehicleTelemetry = {
+    speedMs: 0,
+    speedKmh: 0,
+    signedForwardMs: 0,
+    lateralSlipMs: 0,
+    drifting: false,
+    rpmRatio: 0.14,
+    gear: '1',
+    braking: 0,
+    throttle: 0,
+    impactIntensity: 0,
+    hitstopTriggered: false,
+    position: new THREE.Vector3(),
+    forward: new THREE.Vector3(0, 0, 1),
+    quaternion: new THREE.Quaternion(),
+    yawRad: 0,
+  };
+
+  private constructor(
+    world: RAPIER.World,
+    layout: LayoutConfig,
+    spline: TrackSpline,
+    heroCar: LoadedHeroCar,
+    props: InstancedCorridorSystem
+  ) {
+    this.world = world;
+    this.layout = layout;
+    this.spline = spline;
+    this.heroCar = heroCar;
+    this.props = props;
+
+    // 1. Build precision static corridor road + curbs + containment walls trimesh from TrackSpline
+    this.buildTrackStaticCollider();
+
+    // 2. Create Huracán dynamic chassis rigidbody with CoM lowered by -0.24m (anti-roll stability)
+    const spawn = layout.hero_car.spawn;
+    const spawnYaw = Math.atan2(spawn.facing_direction[0], spawn.facing_direction[2]);
+    const halfYaw = spawnYaw * 0.5;
+
+    const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(spawn.position[0], spawn.position[1] + 0.44, spawn.position[2])
+      .setRotation({ x: 0, y: Math.sin(halfYaw), z: 0, w: Math.cos(halfYaw) })
+      .setLinearDamping(0.06)
+      .setAngularDamping(1.35)
+      .setCanSleep(false);
+
+    this.chassisBody = world.createRigidBody(bodyDesc);
+
+    // Lowered center of mass: chassis box positioned +0.24m above rigidbody origin,
+    // while explicit mass properties pin CoM at local y = 0.00 (-0.24m below geometric body center).
+    const chassisCollider = RAPIER.ColliderDesc.cuboid(0.96, 0.30, 2.15)
+      .setTranslation(0, 0.24, 0)
+      .setFriction(0.18)
+      .setRestitution(0.05)
+      .setMassProperties(
+        1420,
+        { x: 0, y: 0.0, z: 0 },
+        { x: 460, y: 2150, z: 1850 },
+        { x: 0, y: 0, z: 0, w: 1 }
+      );
+    world.createCollider(chassisCollider, this.chassisBody);
+
+    // 3. Create Rapier 4-wheel Raycast VehicleController with exact requested Huracán drift tuning
+    this.vehicle = world.createVehicleController(this.chassisBody);
+    for (let i = 0; i < WHEEL_SPECS.length; i++) {
+      const w = WHEEL_SPECS[i];
+      this.vehicle.addWheel(
+        { x: w.x, y: w.y, z: w.z },
+        { x: 0, y: -1, z: 0 },
+        { x: -1, y: 0, z: 0 },
+        0.35, // restLength: 0.35m
+        w.radius
+      );
+      this.vehicle.setWheelSuspensionStiffness(i, 38.0);
+      this.vehicle.setWheelSuspensionCompression(i, 4.5);
+      this.vehicle.setWheelSuspensionRelaxation(i, 4.5);
+      this.vehicle.setWheelMaxSuspensionTravel(i, 0.24);
+      this.vehicle.setWheelMaxSuspensionForce(i, 68000);
+      this.vehicle.setWheelFrictionSlip(i, w.isFront ? 2.4 : 1.85);
+      this.vehicle.setWheelSideFrictionStiffness(i, w.isFront ? 1.25 : 0.96);
+    }
+
+    // 4. Create sleeping dynamic traffic cones & water barriers
+    this.buildDynamicProps();
+
+    // 5. Execute 60 silent physics pre-settle steps before Frame 0 (AGENTS.md §1.2)
+    this.preSettle(60);
+    this.syncVisuals(0);
+  }
+
+  static async create(
+    layout: LayoutConfig,
+    spline: TrackSpline,
+    heroCar: LoadedHeroCar,
+    props: InstancedCorridorSystem
+  ): Promise<VehiclePhysicsWorld> {
+    await RAPIER.init();
+    const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    world.timestep = FIXED_DT;
+    return new VehiclePhysicsWorld(world, layout, spline, heroCar, props);
+  }
+
+  private buildTrackStaticCollider(): void {
+    const samples = this.spline.samples;
+    const n = samples.length;
+    const halfW = this.spline.halfWidth; // 6.5m
+    const curbW = this.layout.track.curb.width_m; // 0.45m
+    const curbH = this.layout.track.curb.height_m; // 0.15m
+    const wallX = halfW + curbW + 0.30; // 7.25m smooth corridor barrier
+    const wallH = 4.6;
+
+    // Cross-section profile (8 vertices per ring):
+    // Left wall top -> Left wall base -> Left curb top -> Left road edge
+    // -> Right road edge -> Right curb top -> Right wall base -> Right wall top
+    const profile: Array<[number, number]> = [
+      [-wallX, wallH],
+      [-wallX, curbH],
+      [-(halfW + 0.04), curbH],
+      [-halfW, 0.0],
+      [halfW, 0.0],
+      [halfW + 0.04, curbH],
+      [wallX, curbH],
+      [wallX, wallH],
+    ];
+    const pCount = profile.length;
+
+    const vertices = new Float32Array(n * pCount * 3);
+    for (let i = 0; i < n; i++) {
+      const s = samples[i];
+      for (let k = 0; k < pCount; k++) {
+        const [lat, dy] = profile[k];
+        const base = (i * pCount + k) * 3;
+        vertices[base] = s.point.x + s.rightH.x * lat;
+        vertices[base + 1] = s.point.y + dy;
+        vertices[base + 2] = s.point.z + s.rightH.z * lat;
+      }
+    }
+
+    const indices = new Uint32Array(n * (pCount - 1) * 6);
+    let ptr = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      for (let k = 0; k < pCount - 1; k++) {
+        const a = i * pCount + k;
+        const b = i * pCount + k + 1;
+        const c = j * pCount + k + 1;
+        const d = j * pCount + k;
+        indices[ptr++] = a;
+        indices[ptr++] = b;
+        indices[ptr++] = c;
+        indices[ptr++] = a;
+        indices[ptr++] = c;
+        indices[ptr++] = d;
+      }
+    }
+
+    const staticBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    const trimeshDesc = RAPIER.ColliderDesc.trimesh(vertices, indices)
+      .setFriction(1.0)
+      .setRestitution(0.04);
+    const col = this.world.createCollider(trimeshDesc, staticBody);
+    this.staticColliderHandles.add(col.handle);
+  }
+
+  private buildDynamicProps(): void {
+    // Traffic cones (sleeping dynamic rigidbodies)
+    const coneCfg = this.layout.dynamic_props.traffic_cones;
+    const coneHalfH = coneCfg.height_m * 0.5;
+    const coneR = coneCfg.base_width_m * 0.45;
+    for (const inst of coneCfg.instances) {
+      const body = this.world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(inst.position[0], inst.position[1] + coneHalfH + 0.02, inst.position[2])
+          .setLinearDamping(0.45)
+          .setAngularDamping(0.6)
+          .setCanSleep(true)
+      );
+      this.world.createCollider(
+        RAPIER.ColliderDesc.cylinder(coneHalfH, coneR)
+          .setMass(coneCfg.mass_kg)
+          .setFriction(0.65)
+          .setRestitution(0.22),
+        body
+      );
+      this.coneBodies.push({
+        body,
+        spawnPos: [inst.position[0], inst.position[1] + coneHalfH + 0.01, inst.position[2]],
+        spawnYaw: 0,
+        halfHeight: coneHalfH,
+      });
+    }
+
+    // Water barriers (sleeping dynamic rigidbodies)
+    const wbCfg = this.layout.dynamic_props.water_barriers;
+    const [w, h, d] = wbCfg.size_m;
+    for (const inst of wbCfg.instances) {
+      const yaw = inst.yaw_rad ?? 0;
+      const body = this.world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(inst.position[0], inst.position[1] + h * 0.5 + 0.02, inst.position[2])
+          .setRotation({ x: 0, y: Math.sin(yaw * 0.5), z: 0, w: Math.cos(yaw * 0.5) })
+          .setLinearDamping(0.6)
+          .setAngularDamping(0.85)
+          .setCanSleep(true)
+      );
+      this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(w * 0.5, h * 0.5, d * 0.5)
+          .setMass(wbCfg.mass_kg)
+          .setFriction(0.75)
+          .setRestitution(0.12),
+        body
+      );
+      this.barrierBodies.push({
+        body,
+        spawnPos: [inst.position[0], inst.position[1] + h * 0.5 + 0.01, inst.position[2]],
+        spawnYaw: yaw,
+        halfHeight: h * 0.5,
+      });
+    }
+  }
+
+  private preSettle(steps: number): void {
+    for (let i = 0; i < 4; i++) {
+      this.vehicle.setWheelEngineForce(i, 0);
+      this.vehicle.setWheelBrake(i, 45);
+      this.vehicle.setWheelSteering(i, 0);
+    }
+    for (let s = 0; s < steps; s++) {
+      this.vehicle.updateVehicle(FIXED_DT);
+      this.world.step();
+    }
+    // Zero residual velocity and put dynamic props cleanly to sleep for Frame 0
+    this.chassisBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.chassisBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    for (const p of this.coneBodies) {
+      p.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+      p.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+      p.body.sleep();
+    }
+    for (const p of this.barrierBodies) {
+      p.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+      p.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+      p.body.sleep();
+    }
+    this.prevSpeedMs = 0;
+  }
+
+  resetVehicle(toSpawn = true): void {
+    const spawn = this.layout.hero_car.spawn;
+    let tx = spawn.position[0];
+    let ty = spawn.position[1] + 0.44;
+    let tz = spawn.position[2];
+    let yaw = Math.atan2(spawn.facing_direction[0], spawn.facing_direction[2]);
+
+    if (!toSpawn) {
+      const cur = this.chassisBody.translation();
+      // Reset onto nearest centerline point facing track forward
+      let bestIdx = 0;
+      let bestDistSq = Infinity;
+      for (let i = 0; i < this.spline.samples.length; i++) {
+        const p = this.spline.samples[i].point;
+        const dSq = (cur.x - p.x) ** 2 + (cur.z - p.z) ** 2;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestIdx = i;
+        }
+      }
+      const s = this.spline.samples[bestIdx];
+      tx = s.point.x;
+      ty = s.point.y + 0.46;
+      tz = s.point.z;
+      yaw = Math.atan2(s.forwardH.x, s.forwardH.z);
+    }
+
+    const half = yaw * 0.5;
+    this.chassisBody.setTranslation({ x: tx, y: ty, z: tz }, true);
+    this.chassisBody.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
+    this.chassisBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.chassisBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.currentSteer = 0;
+    this.prevSpeedMs = 0;
+
+    if (toSpawn) {
+      for (const p of this.coneBodies) {
+        p.body.setTranslation({ x: p.spawnPos[0], y: p.spawnPos[1], z: p.spawnPos[2] }, false);
+        p.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, false);
+        p.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+        p.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+        p.body.sleep();
+      }
+      for (const p of this.barrierBodies) {
+        const hy = p.spawnYaw * 0.5;
+        p.body.setTranslation({ x: p.spawnPos[0], y: p.spawnPos[1], z: p.spawnPos[2] }, false);
+        p.body.setRotation({ x: 0, y: Math.sin(hy), z: 0, w: Math.cos(hy) }, false);
+        p.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+        p.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+        p.body.sleep();
+      }
+    }
+  }
+
+  /** Helper for deterministic testHooks.triggerAction('smash_bollard') */
+  launchTowardNearestCone(): void {
+    const cone = this.coneBodies[0];
+    if (!cone) return;
+    const cp = cone.body.translation();
+    this.chassisBody.setTranslation({ x: cp.x - 1.2, y: cp.y + 0.35, z: cp.z - 14.0 }, true);
+    this.chassisBody.setRotation({ x: 0, y: 0.04, z: 0, w: 0.9992 }, true);
+    this.chassisBody.setLinvel({ x: 1.5, y: 0, z: 28.0 }, true);
+    this.chassisBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  }
+
+  step(input: DriveInputState): void {
+    if (input.resetRequested) {
+      this.resetVehicle(false);
+    }
+
+    const r = this.chassisBody.rotation();
+    this.tmpQuat.set(r.x, r.y, r.z, r.w);
+    this.tmpFwd.set(0, 0, 1).applyQuaternion(this.tmpQuat);
+    this.tmpRight.set(1, 0, 0).applyQuaternion(this.tmpQuat); // +X = left in +Z-forward frame
+
+    const lv = this.chassisBody.linvel();
+    this.tmpVel.set(lv.x, lv.y, lv.z);
+    const signedForward = this.tmpVel.dot(this.tmpFwd);
+    const lateralVel = this.tmpVel.dot(this.tmpRight);
+    const speedMs = Math.hypot(lv.x, lv.z);
+    const speedKmh = speedMs * 3.6;
+
+    // Speed-sensitive steering (full 0.44 rad at low speed -> crisp 0.16 rad at 200 km/h)
+    const speedNorm = Math.min(1, speedKmh / 205);
+    const maxSteer = 0.44 - speedNorm * 0.28;
+    const targetSteer = input.steer * maxSteer;
+    const steerRate = input.steer !== 0 ? 7.5 : 10.0;
+    this.currentSteer += (targetSteer - this.currentSteer) * Math.min(1, steerRate * FIXED_DT);
+
+    // AWD Huracán LP610-4 torque curve calibrated to 192–204 km/h top speed
+    const topSpeedMs = 58.5; // ~210 km/h ceiling
+    const powerFade = Math.max(0, 1 - Math.pow(Math.max(0, signedForward) / topSpeedMs, 2.4));
+    const maxTotalForce = 28000;
+
+    let engineForceF = 0;
+    let engineForceR = 0;
+    let brakeForceF = 0;
+    let brakeForceR = 0;
+    let brakingVisual = 0;
+
+    if (input.throttle > 0) {
+      const totalF = input.throttle * maxTotalForce * powerFade;
+      engineForceF = totalF * 0.18; // 36% front across 2 wheels
+      engineForceR = totalF * 0.32; // 64% rear across 2 wheels
+    }
+
+    if (input.brake > 0) {
+      if (signedForward > 1.5) {
+        brakeForceF = 110 * input.brake;
+        brakeForceR = 82 * input.brake;
+        brakingVisual = input.brake;
+      } else {
+        // Reverse gear
+        const revFade = Math.max(0, 1 - Math.max(0, -signedForward) / 14.0);
+        engineForceF = -2600 * input.brake * revFade;
+        engineForceR = -3800 * input.brake * revFade;
+        brakingVisual = 0.45;
+      }
+    }
+
+    // Handbrake drift control: lowers rear frictionSlip from 1.85 -> 0.90 for smooth wide drift angles
+    const rearFriction = input.handbrake ? 0.90 : 1.85;
+    const rearSideStiff = input.handbrake ? 0.58 : 0.96;
+    if (input.handbrake) {
+      brakeForceR = Math.max(brakeForceR, 58);
+      brakingVisual = Math.max(brakingVisual, 0.85);
+    }
+
+    // Apply to Rapier 4-wheel controller
+    this.vehicle.setWheelSteering(0, this.currentSteer);
+    this.vehicle.setWheelSteering(1, this.currentSteer);
+    this.vehicle.setWheelEngineForce(0, engineForceF);
+    this.vehicle.setWheelEngineForce(1, engineForceF);
+    this.vehicle.setWheelEngineForce(2, engineForceR);
+    this.vehicle.setWheelEngineForce(3, engineForceR);
+
+    this.vehicle.setWheelBrake(0, brakeForceF);
+    this.vehicle.setWheelBrake(1, brakeForceF);
+    this.vehicle.setWheelBrake(2, brakeForceR);
+    this.vehicle.setWheelBrake(3, brakeForceR);
+
+    this.vehicle.setWheelFrictionSlip(0, 2.4);
+    this.vehicle.setWheelFrictionSlip(1, 2.4);
+    this.vehicle.setWheelFrictionSlip(2, rearFriction);
+    this.vehicle.setWheelFrictionSlip(3, rearFriction);
+    this.vehicle.setWheelSideFrictionStiffness(2, rearSideStiff);
+    this.vehicle.setWheelSideFrictionStiffness(3, rearSideStiff);
+
+    // Aerodynamic downforce + quadratic drag via single-step impulse (never accumulates across frames)
+    if (speedMs > 1.0) {
+      const dragForce = 0.65 * speedMs * speedMs;
+      const downForce = 1.25 * speedMs * speedMs;
+      const invSpeed = 1 / speedMs;
+      this.chassisBody.applyImpulse(
+        {
+          x: -lv.x * invSpeed * dragForce * FIXED_DT,
+          y: -downForce * FIXED_DT,
+          z: -lv.z * invSpeed * dragForce * FIXED_DT,
+        },
+        true
+      );
+    }
+
+    // Subtle counter-steer stabilization during high-speed drifts so car stays heroic & controllable
+    const av = this.chassisBody.angvel();
+    if (input.handbrake && Math.abs(input.steer) > 0.1 && speedKmh > 35) {
+      this.chassisBody.applyTorqueImpulse({ x: 0, y: input.steer * 145 * FIXED_DT, z: 0 }, true);
+    } else if (Math.abs(av.y) > 0.05 && speedKmh > 30) {
+      this.chassisBody.applyTorqueImpulse({ x: 0, y: -av.y * 280 * FIXED_DT, z: 0 }, true);
+    }
+
+    // Step Rapier vehicle & world at fixed 60Hz
+    this.vehicle.updateVehicle(FIXED_DT);
+    this.world.step();
+
+    // Clamp dynamic prop speeds <= 14 m/s to prevent wall tunneling
+    this.clampPropGroup(this.coneBodies);
+    this.clampPropGroup(this.barrierBodies);
+
+    // Compute wheel spin + collision speed-delta for 40ms micro-hitstop & Foley
+    const lvAfter = this.chassisBody.linvel();
+    const speedAfter = Math.hypot(lvAfter.x, lvAfter.z);
+    const dv = Math.max(0, this.prevSpeedMs - speedAfter);
+    this.prevSpeedMs = speedAfter;
+
+    this.hitstopCooldown = Math.max(0, this.hitstopCooldown - FIXED_DT);
+    let impactIntensity = 0;
+    let hitstopTriggered = false;
+    // Only trigger hitstop on real collisions (not normal braking)
+    if (dv > 3.6 && input.brake < 0.5 && this.hitstopCooldown <= 0) {
+      impactIntensity = Math.min(1, (dv - 3.0) / 14.0);
+      hitstopTriggered = impactIntensity > 0.22;
+      this.hitstopCooldown = 0.35;
+    }
+
+    // Advance wheel spins smoothly
+    for (let i = 0; i < 4; i++) {
+      const locked = input.handbrake && i >= 2;
+      if (!locked) {
+        this.wheelSpin[i] += (signedForward * FIXED_DT) / WHEEL_SPECS[i].radius;
+      }
+    }
+
+    // Update telemetry (zero allocations)
+    const p = this.chassisBody.translation();
+    const q = this.chassisBody.rotation();
+    this.telemetry.position.set(p.x, p.y, p.z);
+    this.telemetry.quaternion.set(q.x, q.y, q.z, q.w);
+    this.telemetry.forward.set(0, 0, 1).applyQuaternion(this.telemetry.quaternion);
+    this.telemetry.yawRad = Math.atan2(this.telemetry.forward.x, this.telemetry.forward.z);
+    this.telemetry.speedMs = speedAfter;
+    this.telemetry.speedKmh = speedAfter * 3.6;
+    this.telemetry.signedForwardMs = signedForward;
+    this.telemetry.lateralSlipMs = lateralVel;
+    this.telemetry.drifting = speedKmh > 38 && (Math.abs(lateralVel) > 3.2 || input.handbrake);
+    this.telemetry.braking = brakingVisual;
+    this.telemetry.throttle = input.throttle;
+    this.telemetry.impactIntensity = impactIntensity;
+    this.telemetry.hitstopTriggered = hitstopTriggered;
+
+    // 7-speed Huracán DCT gear + RPM mapping
+    const kmh = this.telemetry.speedKmh;
+    if (signedForward < -0.5) {
+      this.telemetry.gear = 'R';
+      this.telemetry.rpmRatio = Math.min(0.85, 0.2 + kmh / 45);
+    } else if (kmh < 2) {
+      this.telemetry.gear = 'N';
+      this.telemetry.rpmRatio = 0.14 + input.throttle * 0.25;
+    } else {
+      const gearBounds = [0, 44, 78, 112, 146, 176, 200, 235];
+      let g = 1;
+      while (g < 7 && kmh > gearBounds[g]) g++;
+      const lo = gearBounds[g - 1];
+      const hi = gearBounds[g];
+      this.telemetry.gear = `${g}`;
+      this.telemetry.rpmRatio = Math.min(1.0, 0.28 + ((kmh - lo) / Math.max(1, hi - lo)) * 0.72);
+    }
+  }
+
+  private clampPropGroup(list: DynamicPropBody[]): void {
+    const maxSq = MAX_PROP_SPEED * MAX_PROP_SPEED;
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i].body;
+      if (b.isSleeping()) continue;
+      const v = b.linvel();
+      const sq = v.x * v.x + v.y * v.y + v.z * v.z;
+      if (sq > maxSq) {
+        const scale = MAX_PROP_SPEED / Math.sqrt(sq);
+        b.setLinvel({ x: v.x * scale, y: v.y * scale, z: v.z * scale }, true);
+      }
+    }
+  }
+
+  /** Synchronizes hero car chassis, 4 wheels, taillight emissive, and dynamic cones/barriers to Three.js. */
+  syncVisuals(_alpha: number): void {
+    const p = this.chassisBody.translation();
+    const q = this.chassisBody.rotation();
+
+    this.heroCar.root.position.set(p.x, p.y, p.z);
+    this.heroCar.root.quaternion.set(q.x, q.y, q.z, q.w);
+
+    // Pin visual body shell relative to lowered CoM so tires rest flush on Y = 0
+    this.heroCar.chassisBody.position.set(0, -0.375, 0);
+
+    // Sync all 4 wheels: suspension length, front steering angle, and wheel spin
+    const wheelNodes = [
+      this.heroCar.wheels.fl,
+      this.heroCar.wheels.fr,
+      this.heroCar.wheels.rl,
+      this.heroCar.wheels.rr,
+    ];
+    for (let i = 0; i < 4; i++) {
+      const spec = WHEEL_SPECS[i];
+      const suspLen = this.vehicle.wheelSuspensionLength(i) ?? 0.30;
+      const localY = spec.y - suspLen;
+      const steerAngle = spec.isFront ? this.currentSteer : 0;
+
+      const wn = wheelNodes[i];
+      wn.position.set(spec.x, localY, spec.z);
+      this.tmpSteerQuat.setFromAxisAngle(this.axisY, steerAngle);
+      this.tmpSpinQuat.setFromAxisAngle(this.axisX, this.wheelSpin[i]);
+      this.tmpWheelQuat.copy(this.tmpSteerQuat).multiply(this.tmpSpinQuat);
+      wn.quaternion.copy(this.tmpWheelQuat);
+    }
+
+    // Dynamic rear taillight emissive boost on braking
+    if (this.heroCar.taillightMaterial) {
+      this.heroCar.taillightMaterial.emissiveIntensity =
+        this.heroCar.baseTaillightEmissive + this.telemetry.braking * 9.5;
+    }
+
+    // Sync dynamic instanced traffic cones
+    let conesDirty = false;
+    for (let i = 0; i < this.coneBodies.length; i++) {
+      const cb = this.coneBodies[i].body;
+      const cp = cb.translation();
+      const cq = cb.rotation();
+      this.tmpPos.set(cp.x, cp.y, cp.z);
+      this.tmpQuat.set(cq.x, cq.y, cq.z, cq.w);
+      this.tmpMat4.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+      this.props.coneMesh.setMatrixAt(i, this.tmpMat4);
+      conesDirty = true;
+    }
+    if (conesDirty) {
+      this.props.coneMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // Sync dynamic instanced water barriers
+    let barriersDirty = false;
+    for (let i = 0; i < this.barrierBodies.length; i++) {
+      const bb = this.barrierBodies[i].body;
+      const bp = bb.translation();
+      const bq = bb.rotation();
+      this.tmpPos.set(bp.x, bp.y, bp.z);
+      this.tmpQuat.set(bq.x, bq.y, bq.z, bq.w);
+      this.tmpMat4.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+      this.props.barrierMesh.setMatrixAt(i, this.tmpMat4);
+      barriersDirty = true;
+    }
+    if (barriersDirty) {
+      this.props.barrierMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+}
